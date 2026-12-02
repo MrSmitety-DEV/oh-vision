@@ -584,9 +584,20 @@ def set_enabled(on):
         if BW.win: BW.win.withdraw()
     save_cfg()
 
+# ดึงเวลาอ้างอิงจากเว็บ: ทุก 5 นาที · ถ้า 3 ครั้งติดกันค่าไม่เปลี่ยน → เว้นเป็นทุก 6 ชั่วโมง · ค่าเปลี่ยนหรือดึงไม่ได้ → กลับมาทุก 5 นาที
+SYNC_FAST, SYNC_SLOW, SYNC_STABLE = 5 * 60 * 1000, 6 * 3600 * 1000, [0]
 def periodic_sync():
-    resync(); _note_until[0] = time.time() + 6
-    root.after(30 * 60 * 1000, periodic_sync)
+    before = json.dumps(CFG.get('settings'), sort_keys=True)
+    def job():
+        ok = fetch_settings(); sync_clock()
+        changed = json.dumps(CFG.get('settings'), sort_keys=True) != before
+        def after():
+            SYNC_STABLE[0] = 0 if (changed or not ok) else SYNC_STABLE[0] + 1
+            if changed: _note_until[0] = time.time() + 6
+            draw(force=changed)
+            root.after(SYNC_SLOW if SYNC_STABLE[0] >= 3 else SYNC_FAST, periodic_sync)
+        CALLQ.put(after)
+    threading.Thread(target=job, daemon=True).start()
 
 def start(host):
     """เรียกจาก OH Companion ครั้งแรกที่เปิดสวิตช์ Vision"""
@@ -596,4 +607,4 @@ def start(host):
     log('window at %s,%s size %s pil=%s' % (CFG['x'], CFG['y'], CFG['size'], HAS_PIL))
     poll_hotkeys(); poll_calls(); loop()
     if HAS_PIL and CFG.get('build_id'): build_card_open(CFG['build_id'])
-    root.after(30 * 60 * 1000, periodic_sync)
+    root.after(SYNC_FAST, periodic_sync)
