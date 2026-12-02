@@ -35,7 +35,7 @@ jobs:
         working-directory: vision
         run: >
           python -m PyInstaller --noconfirm --clean --onefile --windowed
-          --name "OH-Vision-Time-Tracker" --icon vision.ico --add-data "vision.ico;."
+          --name "OH-Vision-Time-Tracker" --icon vision.ico --add-data "vision.ico;." --add-data "boss_icon.png;."
           --paths . --hidden-import oc_notice
           --hidden-import PIL._tkinter_finder --hidden-import pystray._win32
           --exclude-module numpy --exclude-module PIL.ImageQt --exclude-module PyQt5 --exclude-module PyQt6

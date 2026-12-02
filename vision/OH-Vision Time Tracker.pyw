@@ -37,13 +37,13 @@ def crash(exc_type, exc, tb):
     os._exit(1)
 sys.excepthook = crash
 
-VERSION = '1.2.2'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
+VERSION = '1.2.3'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
 APP = 'MrSmitetyVision'
 PORT = 47615
 SB_URL = 'https://ejletwoddaqdnjjqjwun.supabase.co'
 SB_KEY = 'sb_publishable_uLX_CLa1meE1FxNGOaYm7g_RnvZ83u6'   # คีย์สาธารณะสำหรับอ่านค่า (ไม่ใช่คีย์ลับ)
 TIME_URLS = ['https://hub.mrsmitety.com/manifest.webmanifest', 'https://www.cloudflare.com/', 'https://www.google.com/']
-DEFAULT = {'on': '1', 'anchor': '2026-11-22T22:15:04+07:00', 'len': 30, 'gap': 30, 'name': 'Vision'}
+DEFAULT = {'on': '1', 'anchor': '2026-11-22T22:15:04+07:00', 'len': 30, 'gap': 30, 'name': 'The Echo'}
 WIN = sys.platform == 'win32'
 
 # ── เปิด/ปิดแบบสลับ: ถ้ามีตัวเปิดอยู่แล้ว ส่งคำสั่งปิดแล้วจบ
@@ -138,10 +138,11 @@ def fmt(sec):
 SIZES = {'s': (250, 64), 'm': (316, 80), 'l': (404, 102)}
 KEY = '#010203'            # สีที่ Windows ทำให้โปร่งใส (มุมโค้งของการ์ด)
 C_BG, C_VIS, C_REST, C_SOON, C_TXT, C_MUT = '#0f1320', '#b48cff', '#5ff0e6', '#ffc83c', '#ffffff', '#93a0b4'
+C_END = '#ff4d5e'   # 60 วินาทีสุดท้ายของช่วงบอส: กระพริบแดง
 FONT_TK = 'Leelawadee UI' if WIN else 'DejaVu Sans'
 
 try:
-    from PIL import Image, ImageDraw, ImageFont, ImageTk
+    from PIL import Image, ImageDraw, ImageFont, ImageTk, ImageChops, ImageFilter
     HAS_PIL = True
 except Exception:
     HAS_PIL = False
@@ -166,6 +167,15 @@ def F(kind, size):
 
 def hex2rgb(h, a=255): h = h.lstrip('#'); return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
 
+_BOSS = {}
+def boss_icon(px):
+    """ไอคอนบอสจากเกม (ขาว+alpha) ย่อให้พอดีกรอบ px · ไม่มีไฟล์ = None"""
+    if px in _BOSS: return _BOSS[px]
+    try:
+        ic = Image.open(os.path.join(RES, 'boss_icon.png')).convert('RGBA'); ic.thumbnail((px, px), Image.LANCZOS)
+    except Exception: ic = None
+    _BOSS[px] = ic; return ic
+
 def render(w, h, st):
     """วาดการ์ดด้วย Pillow แบบ 3 เท่าแล้วย่อ ให้ขอบเนียน · คืนรูป RGBA"""
     S = 3; W, H = w * S, h * S
@@ -179,21 +189,29 @@ def render(w, h, st):
     mask = Image.new('L', (W, H), 0); ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=r, fill=255)
     im = Image.composite(Image.alpha_composite(im, glow), im, mask); d = ImageDraw.Draw(im)
     d.rounded_rectangle((S, S, W - 1 - S, H - 1 - S), radius=r - S, outline=hex2rgb(col, 150), width=2 * S)
-    # วงแหวนความคืบหน้า
-    pad = int(H * 0.16); cx0, cy0, cx1, cy1 = pad, pad, H - pad, H - pad; lw = max(3 * S, int(H * 0.085))
-    d.ellipse((cx0, cy0, cx1, cy1), outline=(255, 255, 255, 28), width=lw)
-    d.arc((cx0, cy0, cx1, cy1), start=-90, end=-90 + 360 * max(0.002, st['frac']), fill=hex2rgb(col), width=lw)
-    # ไอคอนกลางวง: Vision = ดาว 4 แฉก, พัก = ขีดคู่, ใกล้เริ่ม = จุดกระพริบ
-    mx, my, rr = (cx0 + cx1) / 2, (cy0 + cy1) / 2, (cx1 - cx0) * 0.2
-    if st['vis']:
-        pts = [(mx, my - rr * 1.5), (mx + rr * .38, my - rr * .38), (mx + rr * 1.5, my), (mx + rr * .38, my + rr * .38),
-               (mx, my + rr * 1.5), (mx - rr * .38, my + rr * .38), (mx - rr * 1.5, my), (mx - rr * .38, my - rr * .38)]
-        d.polygon(pts, fill=hex2rgb(col))
-    elif st['soon']:
-        a = 255 if st['blink'] else 110; d.ellipse((mx - rr, my - rr, mx + rr, my + rr), fill=hex2rgb(col, a))
-    else:
-        bw = rr * .55; d.rounded_rectangle((mx - rr * .95, my - rr, mx - rr * .95 + bw, my + rr), radius=bw / 2, fill=hex2rgb(col))
-        d.rounded_rectangle((mx + rr * .95 - bw, my - rr, mx + rr * .95, my + rr), radius=bw / 2, fill=hex2rgb(col))
+    # ไอคอนบอส (จากเกม) แทนวงแหวน: ฐานจาง + ส่วนสีทองเติมจากล่างขึ้นบนตามเวลาที่ผ่านไป
+    pad = int(H * 0.06); box = H - pad * 2
+    ic = boss_icon(box)
+    if ic is not None:
+        iw, ih = ic.size; ox, oy = pad + (box - iw) // 2, pad + (box - ih) // 2
+        a = ic.split()[3]
+        lit = 1.0 if st['vis'] else (0.85 if (st['soon'] and st['blink']) else 0.0)
+        frac = max(0.0, min(1.0, st['frac']))
+        dim = Image.new('RGBA', ic.size, (190, 170, 135, 0)); dim.putalpha(a.point(lambda v: int(v * 0.5)))
+        im.alpha_composite(dim, (ox, oy))
+        gold = Image.new('RGBA', ic.size, (255, 77, 94, 0) if (st.get('ending') and st['blink']) else (255, 214, 120, 0)); gold.putalpha(a.point(lambda v: min(255, int(v * 1.25))))
+        if st['vis']:
+            cut = int(ih * (1 - frac)); m = Image.new('L', ic.size, 0); ImageDraw.Draw(m).rectangle((0, cut, iw, ih), fill=255)
+            gold.putalpha(ImageChops.multiply(gold.split()[3], m))
+        elif not lit:
+            gold.putalpha(a.point(lambda v: 0))
+        else:
+            gold.putalpha(gold.split()[3].point(lambda v: int(v * lit)))
+        if st['vis'] or lit:
+            gl = Image.new('RGBA', (W, H), (0, 0, 0, 0)); g2 = Image.new('RGBA', ic.size, (255, 60, 70, 0) if (st.get('ending') and st['blink']) else (255, 190, 80, 0)); g2.putalpha(gold.split()[3].point(lambda v: int(v * .6)))
+            gl.alpha_composite(g2, (ox, oy)); im.alpha_composite(gl.filter(ImageFilter.GaussianBlur(H * 0.03)))
+        im.alpha_composite(gold, (ox, oy))
+    d = ImageDraw.Draw(im)
     # ข้อความ
     x = H + int(H * 0.02)
     f_lab = F('tb', int(H * 0.2)); f_num = F('n', int(H * 0.44)); f_sub = F('t', int(H * 0.15))
@@ -339,9 +357,11 @@ def hhmmss(t):
 def state(force):
     S = CFG['settings']; t = now(); vis, left, frac = phase(t)
     soon = (not vis) and left <= 60
+    ending = vis and left <= 60
+    blink = int(t * 2) % 2 == 0
     nxt = t + left if not vis else t + left + float(S['gap']) * 60
-    return {'t': t, 'vis': vis, 'left': left, 'frac': frac, 'soon': soon, 'blink': int(t * 2) % 2 == 0,
-            'col': C_VIS if vis else (C_SOON if soon else C_REST),
+    return {'t': t, 'vis': vis, 'left': left, 'frac': frac, 'soon': soon, 'ending': ending, 'blink': blink,
+            'col': (C_END if blink else C_VIS) if ending else (C_VIS if vis else (C_SOON if soon else C_REST)),
             'label': ('%s · เหลือ' if vis else '%s · เริ่มใน') % S['name'],
             'time': fmt(left), 'sub': HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else 'ถัดไป ' + hhmmss(nxt)),
             'locked': CFG['locked'], 'off': S.get('on') == '0'}
@@ -351,7 +371,7 @@ def draw(force=False):
         _last['beeped'] = int((st['t'] + st['left']) // 60); beep()
     if st['off']:
         st.update(label='ตัวจับเวลาปิดอยู่', time='--:--', sub='เปิดที่หน้าแอดมิน', col=C_MUT, frac=0)
-    sig = (w, h, st['label'], st['time'], st['sub'], st['col'], st['locked'], round(st['frac'], 3), st['blink'] if st['soon'] else 0)
+    sig = (w, h, st['label'], st['time'], st['sub'], st['col'], st['locked'], round(st['frac'], 3), st['blink'] if (st['soon'] or st.get('ending')) else 0)
     if sig == _last['sig']: return
     _last['sig'] = sig
     cv.delete('all')
