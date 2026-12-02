@@ -466,47 +466,8 @@ def draw(force=False):
         cv.create_text(w - 10, h - 10, anchor='se', text=st['sub'], fill=C_MUT, font=(FONT_TK, max(7, h // 10)))
 
 # ── หน้าต่างตั้งค่าเสียง: ความดัง 0–100 (ทีละ 1%) · ปิดเสียง · เลือกเสียงที่ต้องการ
-SNDWIN = [None]
 def open_sound_settings():
-    if SNDWIN[0] is not None:
-        try: SNDWIN[0].deiconify(); SNDWIN[0].lift(); return
-        except Exception: SNDWIN[0] = None
-    w = tk.Toplevel(root); SNDWIN[0] = w; w.title('ตั้งค่าเสียง · The Echo'); w.attributes('-topmost', True); w.resizable(False, False)
-    try: w.iconbitmap(os.path.join(RES, 'vision.ico'))
-    except Exception: pass
-    BG, FG, MU = '#141925', '#eef2f8', '#93a0b4'; w.configure(bg=BG, padx=18, pady=14)
-    fnt = (FONT_TK, 10); fb = (FONT_TK, 11, 'bold')
-    def lab(t, **k): return tk.Label(w, text=t, bg=BG, fg=k.pop('fg', FG), font=k.pop('font', fnt), anchor='w', **k)
-    lab('ความดัง', font=fb).grid(row=0, column=0, sticky='w', columnspan=3)
-    vv = tk.IntVar(value=int(CFG['vol'])); mv = tk.BooleanVar(value=bool(CFG['muted']))
-    pct = lab('%d%%' % vv.get(), font=fb, width=5)
-    def on_vol(_=None):
-        CFG['vol'] = int(float(vv.get())); pct.config(text=('ปิด' if mv.get() else '%d%%' % CFG['vol']))
-        ECHO.snd and ECHO.snd.set_volume(CFG['vol'], CFG['muted']); save_cfg()
-    sc = tk.Scale(w, from_=0, to=100, resolution=1, orient='horizontal', length=260, variable=vv, command=on_vol, showvalue=False,
-                  bg=BG, fg=FG, troughcolor='#2a3142', highlightthickness=0, activebackground='#ffc65a', sliderrelief='flat', bd=0)
-    sc.grid(row=1, column=0, columnspan=2, sticky='we', pady=(4, 0)); pct.grid(row=1, column=2, padx=(8, 0))
-    def kb(e):
-        vv.set(max(0, min(100, vv.get() + (1 if e.keysym in ('Right', 'Up') else -1)))); on_vol()
-    sc.bind('<Left>', kb); sc.bind('<Right>', kb); sc.bind('<Up>', kb); sc.bind('<Down>', kb); sc.focus_set()
-    def on_mute():
-        CFG['muted'] = bool(mv.get()); on_vol()
-    tk.Checkbutton(w, text='ปิดเสียงทั้งหมด (Mute)', variable=mv, command=on_mute, bg=BG, fg=FG, selectcolor='#2a3142', activebackground=BG,
-                   activeforeground=FG, font=fnt, anchor='w').grid(row=2, column=0, columnspan=3, sticky='w', pady=(4, 10))
-    lab('เสียงที่ต้องการ', font=fb).grid(row=3, column=0, sticky='w', columnspan=3)
-    rows = (('snd_spawn', 'เตือนก่อนบอสเกิด 1 นาที / 30 วิ / 10 วิ', 's30'),
-            ('snd_end60', 'เตือนบอสจะหมดในอีก 60 วิ', 'e60'),
-            ('snd_heart', 'เสียงหัวใจเต้น 30 วิสุดท้าย + ตอนหมดเวลา', 'hb12'))
-    for i, (k, t, demo) in enumerate(rows):
-        v = tk.BooleanVar(value=bool(CFG.get(k, True)))
-        tk.Checkbutton(w, text=t, variable=v, command=lambda k=k, v=v: (CFG.__setitem__(k, bool(v.get())), save_cfg()), bg=BG, fg=FG,
-                       selectcolor='#2a3142', activebackground=BG, activeforeground=FG, font=fnt, anchor='w').grid(row=4 + i, column=0, columnspan=2, sticky='w')
-        tk.Button(w, text='▶ ฟัง', command=lambda d=demo: ECHO.snd and ECHO.snd.play(d), bg='#2a3142', fg=FG, relief='flat', font=fnt,
-                  activebackground='#3a4560', activeforeground=FG, padx=8).grid(row=4 + i, column=2, padx=(8, 0), pady=2)
-    lab('ปรับทีละ 1% ด้วยลูกศรซ้าย/ขวาได้', fg=MU).grid(row=8, column=0, columnspan=3, sticky='w', pady=(10, 0))
-    def close(): SNDWIN[0] = None; w.destroy()
-    w.protocol('WM_DELETE_WINDOW', close)
-    w.update_idletasks(); w.geometry('+%d+%d' % (max(0, root.winfo_x()), max(0, root.winfo_y() + 40)))
+    echo_hud.sound_window(root, CFG, save_cfg, ECHO.snd, FONT_TK, os.path.join(RES, 'vision.ico'))
 
 # ── ไอคอนในถาดระบบ (มุมขวาล่างของ Windows) กดแล้วมีเมนูแยก
 import queue as _q
