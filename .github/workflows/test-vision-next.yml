@@ -77,19 +77,23 @@ jobs:
         working-directory: oh-companion
         shell: pwsh
         run: |
+          $env:OC_UITEST = "20"
           $p = Start-Process python -ArgumentList '"OH Companion.pyw"' -PassThru
-          Start-Sleep -Seconds 25
+          Start-Sleep -Seconds 17
           python -c "from PIL import ImageGrab; ImageGrab.grab(all_screens=True).save(r'$env:GITHUB_WORKSPACE\companion.png')"
+          Start-Sleep -Seconds 8
+          python -c "from PIL import ImageGrab; ImageGrab.grab(all_screens=True).save(r'$env:GITHUB_WORKSPACE\companion2.png')"
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
       - name: Print results
         shell: python
         run: |
           import os, glob, base64, io
           from PIL import Image
-          im = Image.open(os.path.join(os.environ['GITHUB_WORKSPACE'], 'companion.png')).convert('RGB')
-          im.thumbnail((1400, 1400)); b = io.BytesIO(); im.save(b, 'JPEG', quality=85)
-          enc = base64.b64encode(b.getvalue()).decode(); print('SHEET_B64_BEGIN')
-          for k in range(0, len(enc), 1000): print('C64:' + enc[k:k + 1000])
+          for n in ('companion.png', 'companion2.png'):
+              im = Image.open(os.path.join(os.environ['GITHUB_WORKSPACE'], n)).convert('RGB')
+              im.thumbnail((1400, 1400)); b = io.BytesIO(); im.save(b, 'JPEG', quality=85)
+              enc = base64.b64encode(b.getvalue()).decode(); print('SHEET_B64_BEGIN', n)
+              for k in range(0, len(enc), 1000): print('C64:' + enc[k:k + 1000])
           d = os.path.join(os.environ['APPDATA'], 'OHCompanion')
           for f in glob.glob(os.path.join(d, '*.log')) + glob.glob(os.path.join(os.environ['APPDATA'], 'MrSmitetyVision', '*.log')):
               print('LOG_BEGIN', f); print(open(f, encoding='utf-8', errors='replace').read()[-4000:].encode('ascii', 'backslashreplace').decode()); print('LOG_END')

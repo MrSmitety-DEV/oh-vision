@@ -85,19 +85,19 @@ def save_set():
 
 # ───────────── โมดูล ─────────────
 MODS = [
-    {'key': 'vision', 'mod': 'mod_vision', 'name': 'Vision Timer', 'logo': 'vision_logo.png', 'color': '#aa82ff', 'old_port': 47615,
+    {'key': 'vision', 'mod': 'mod_vision', 'name': 'Vision Timer', 'logo': 'vision_logo.png', 'color': '#aa82ff', 'soft': '#b48cff', 'old_port': 47615,
      'desc': 'นับถอยหลังช่วง Vision ⇄ ช่วงพัก ลอยบนจอตลอดเวลา แม้ยังไม่ได้เปิดเกม · มีการ์ดบิ้วไว้ดูระหว่างเล่น',
      'keys': 'Ctrl+Alt+V ซ่อน/แสดง · Ctrl+Alt+L ล็อกให้คลิกทะลุ · คลิกขวาที่การ์ด = เมนู'},
-    {'key': 'thai', 'mod': 'mod_thai', 'name': 'Thai Tooltip', 'logo': 'thai_tooltip.png', 'color': '#ff3c8c', 'old_port': 47616,
+    {'key': 'thai', 'mod': 'mod_thai', 'name': 'Thai Tooltip', 'logo': 'thai_tooltip.png', 'color': '#ff3c8c', 'soft': '#ff6b9a', 'old_port': 47616,
      'desc': 'ชี้ปืน เกราะ ม็อดในเกม แล้วขึ้นคำแปลไทยข้างกล่องรายละเอียด · ทำงานเฉพาะตอนเกมอยู่หน้าจอ',
      'keys': 'Ctrl+Alt+T เปิด/ปิดการแปล'},
-    {'key': 'build', 'mod': 'mod_build', 'name': 'Build Overlay', 'logo': 'build_overlay.png', 'color': '#3cd26e', 'old_port': 47617, 'new': True,
+    {'key': 'build', 'mod': 'mod_build', 'name': 'Build Overlay', 'logo': 'build_overlay.png', 'color': '#3cd26e', 'soft': '#57e08f', 'old_port': 47617, 'new': True,
      'desc': 'เลือกบิ้วจากเว็บ hub แล้วโชว์แถบเช็คในหน้า Gear ชิ้นไหนใส่ตรงบิ้วขึ้น ✓ · ทำงานเฉพาะตอนเกมอยู่หน้าจอ',
      'keys': 'Ctrl+Alt+B ซ่อน/แสดงแถบ · คลิกชื่อ MOD = คัดลอกไปค้นในเกม'},
 ]
 BYKEY = {m['key']: m for m in MODS}
 
-BG = '#0d1318'; CARD = '#151d25'; LINE = '#2a3644'; FG = '#e9eef2'; DIM = '#8a96a3'; TEAL = '#00dcd2'
+BG = '#171b22'; CARD = '#1f242c'; LINE = '#2e3541'; FG = '#e8ecf2'; DIM = '#8792a3'; TEAL = '#00dcd2'
 OKC = '#3ddc84'; BAD = '#ff7a45'; WARN = '#ffd54a'
 FONT = 'Leelawadee UI' if IS_WIN else 'DejaVu Sans'
 SCOL = {'ok': OKC, 'bad': BAD, 'warn': WARN, 'dim': DIM}
@@ -446,27 +446,58 @@ def clickthrough(win):
         pass
 
 
-# ───────────── หน้าหลัก ─────────────
-class Switch(tk.Canvas):
-    def __init__(self, parent, color, command):
-        super().__init__(parent, width=52, height=28, bg=CARD, highlightthickness=0, bd=0, cursor='hand2')
-        self.color = color; self.on = False; self.command = command
-        self.bind('<Button-1>', lambda e: self.command(not self.on))
+# ───────────── หน้าหลัก (แบบ B · Control Center) ─────────────
+# แผงสวิตช์: กดที่ไทล์ = เปิด/ปิดโปรแกรมนั้น · ปุ่ม ⋯ = ตั้งค่าของตัวนั้น · ปุ่มเฟือง = ตั้งค่ารวม
+from PIL import ImageDraw, ImageOps
+import tkinter.font as tkfont
 
-    def set(self, on, enabled=True):
-        self.on = on
-        self.delete('all')
-        c = (self.color if on else '#3a4654') if enabled else '#262f38'
-        self.create_oval(2, 2, 26, 26, fill=c, outline=c); self.create_oval(26, 2, 50, 26, fill=c, outline=c)
-        self.create_rectangle(14, 2, 38, 26, fill=c, outline=c)
-        x = 38 if on else 14
-        self.create_oval(x - 10, 4, x + 10, 24, fill='#ffffff' if enabled else '#5b6672', outline='')
+T_FG2 = '#a3adbd'; T_OFF = '#9aa4b3'
+
+
+def _rgb(c):
+    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _hex(t):
+    return '#%02x%02x%02x' % tuple(max(0, min(255, int(round(v)))) for v in t)
+
+
+def mix(a, b, t):
+    """สี a ผสมลงบน b ด้วยสัดส่วน t (0..1)"""
+    A, B = _rgb(a), _rgb(b)
+    return _hex(tuple(A[i] * t + B[i] * (1 - t) for i in range(3)))
+
+
+TILE = mix('#ffffff', BG, .04)
+TILE_H = mix('#ffffff', BG, .07)
+
+
+def dark_titlebar(win):
+    if not IS_WIN:
+        return
+    try:
+        h = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+        v = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(h, 20, ctypes.byref(v), 4)
+        r, g, b = _rgb(BG)
+        c = ctypes.c_int(r | (g << 8) | (b << 16))
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(h, 35, ctypes.byref(c), 4)
+    except Exception:
+        pass
 
 
 class Home:
+    W = 400
+
     def __init__(self, host):
         self.host = host
         root = host.root
+        try:
+            dpi = root.winfo_fpixels('1i')
+        except Exception:
+            dpi = 96
+        self.S = max(1.0, round(dpi / 96 * 4) / 4)
+        z = self.z
         w = self.w = tk.Toplevel(root)
         w.title(APP); w.configure(bg=BG); w.resizable(False, False)
         try:
@@ -475,91 +506,323 @@ class Home:
             pass
         w.protocol('WM_DELETE_WINDOW', self.close)
         w.bind('<Unmap>', self.on_unmap)          # กดย่อ (_) = ซ่อนไปที่ถาด ไม่ค้างใน Taskbar
-        self.imgs = []
-        pad = dict(padx=18)
+        self.imgs = []; self.logos = {}
+        self.f_name = tkfont.Font(family=FONT, size=-z(15), weight='bold')
+        self.f_txt = tkfont.Font(family=FONT, size=-z(12))
+        self.f_pill = tkfont.Font(family=FONT, size=-z(11), weight='bold')
+        self.f_sm = tkfont.Font(family=FONT, size=-z(11))
+        self.f_row = tkfont.Font(family=FONT, size=-z(13))
+        self.f_time = tkfont.Font(family=FONT, size=-z(30), weight='bold')
+        self.IW = z(self.W - 32)                  # ความกว้างเนื้อหา
+        self.hover = None; self.sheet_on = False
+        body = self.body = tk.Frame(w, bg=BG); body.pack(fill='both', padx=z(16), pady=(z(12), z(14)))
 
-        top = tk.Frame(w, bg=BG); top.pack(fill='x', pady=(16, 8), **pad)
-        lg = self.logo('oh_companion.png', 48)
+        # หัว: โลโก้ ชื่อ เวอร์ชัน เฟือง
+        top = tk.Frame(body, bg=BG); top.pack(fill='x', pady=(0, z(12)))
+        lg = self.logo('oh_companion.png', z(30), z(8))
         if lg:
             tk.Label(top, image=lg, bg=BG).pack(side='left')
-        tt = tk.Frame(top, bg=BG); tt.pack(side='left', padx=12)
-        tk.Label(tt, text=APP, bg=BG, fg=FG, font=(FONT, -22, 'bold')).pack(anchor='w')
-        tk.Label(tt, text=f'เครื่องมือเสริม Once Human · เวอร์ชัน {VERSION}', bg=BG, fg=DIM, font=(FONT, -13)).pack(anchor='w')
+        tt = tk.Frame(top, bg=BG); tt.pack(side='left', padx=z(10))
+        tk.Label(tt, text=APP, bg=BG, fg=FG, font=self.f_name).pack(anchor='w')
+        tk.Label(tt, text=f'เวอร์ชัน {VERSION} · ทุกอย่างทำงานในถาด', bg=BG, fg=DIM, font=self.f_sm).pack(anchor='w')
+        self.gear = tk.Canvas(top, width=z(34), height=z(34), bg=BG, highlightthickness=0, bd=0, cursor='hand2')
+        self.gear.pack(side='right')
+        self.gear.bind('<Button-1>', lambda e: self.toggle_sheet())
+        self.gear.bind('<Enter>', lambda e: self.draw_gear(True)); self.gear.bind('<Leave>', lambda e: self.draw_gear(False))
+        self.draw_gear(False)
 
-        self.upd = tk.Frame(w, bg='#2a2410', highlightthickness=1, highlightbackground=WARN)
-        self.upd_l = tk.Label(self.upd, bg='#2a2410', fg=WARN, font=(FONT, -14), anchor='w')
-        self.upd_l.pack(side='left', padx=10, pady=6)
-        tk.Button(self.upd, text='ดูรายละเอียด / อัปเดต', command=lambda: self.host.update and UpdateDialog(self.host, self.host.update), bg=WARN, fg='#1a1400',
-                  relief='flat', font=(FONT, -13, 'bold'), padx=10, cursor='hand2').pack(side='right', padx=8, pady=6)
+        # แถบแจ้งอัปเดต (โชว์เมื่อมีเวอร์ชันใหม่)
+        self.upd = tk.Canvas(body, width=self.IW, height=z(46), bg=BG, highlightthickness=0, bd=0, cursor='hand2')
+        self.upd.bind('<Button-1>', lambda e: self.host.update and UpdateDialog(self.host, self.host.update))
 
-        self.box = tk.Frame(w, bg=BG); self.box.pack(fill='x', **pad)
-        self.cards = {}
+        # เวลา Vision สด ๆ
+        self.live = tk.Canvas(body, width=self.IW, height=z(70), bg=BG, highlightthickness=0, bd=0)
+        self.live.pack(pady=(0, z(10)))
+
+        # ไทล์ของแต่ละโปรแกรม
+        self.grid = tk.Frame(body, bg=BG); self.grid.pack(fill='x')
+        self.tiles = {}
         for m in MODS:
-            self.cards[m['key']] = self.card(m)
+            cv = tk.Canvas(self.grid, bg=BG, highlightthickness=0, bd=0, cursor='hand2')
+            k = m['key']
+            cv.bind('<Button-1>', lambda e, k=k: self.tile_click(k, e))
+            cv.bind('<Motion>', lambda e, k=k: self.tile_hover(k, e))
+            cv.bind('<Leave>', lambda e, k=k: self.tile_hover(None, e))
+            self.tiles[k] = {'cv': cv, 'm': m, 'sig': None, 'hot': [], 'img': None, 'pos': None}
 
-        bot = tk.Frame(w, bg=BG); bot.pack(fill='x', pady=(6, 4), **pad)
-        self.auto = tk.BooleanVar(value=bool(SET.get('autostart')))
-        cb = tk.Checkbutton(bot, text='เปิด OH Companion พร้อม Windows', variable=self.auto, command=self.toggle_auto,
-                            bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, activeforeground=FG, font=(FONT, -13))
-        cb.pack(side='left')
-        tk.Button(bot, text='สร้างทางลัดบนเดสก์ท็อป', command=self.shortcut, bg=CARD, fg=FG, relief='flat', font=(FONT, -12),
-                  padx=10, cursor='hand2', activebackground=LINE).pack(side='right')
-        if not FROZEN:
-            cb.config(state='disabled')
-        self.hos = tk.BooleanVar(value=bool(SET.get('home_on_start')))
-        tk.Checkbutton(w, text='เปิดหน้านี้ทุกครั้งที่เปิดโปรแกรม (ไม่ติ๊ก = เปิดแล้วไปอยู่ในถาดเลย)', variable=self.hos,
-                       command=lambda: (SET.update(home_on_start=bool(self.hos.get())), save_set()),
-                       bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, activeforeground=FG,
-                       font=(FONT, -13)).pack(anchor='w', **pad)
-        tk.Label(w, text='ปิดหน้าต่างนี้ได้ โปรแกรมยังทำงานอยู่ที่ไอคอนในถาด (มุมขวาล่างของ Taskbar)', bg=BG, fg=DIM,
-                 font=(FONT, -12)).pack(anchor='w', **pad)
+        # แผงตั้งค่ารวม (กดเฟือง)
+        self.sheet = tk.Canvas(body, width=self.IW, bg=BG, highlightthickness=0, bd=0)
+        self.sheet.bind('<Button-1>', self.sheet_click)
+        self.sheet.bind('<Motion>', self.sheet_motion)
+        self.sheet.bind('<Leave>', lambda e: self.sheet_motion(None))
+        self.sheet_hot = []; self.sheet_hv = None
 
-        ft = tk.Frame(w, bg=BG); ft.pack(fill='x', pady=(8, 14), **pad)
-        tk.Label(ft, text='สร้างโดย MrSmitety', bg=BG, fg=DIM, font=(FONT, -13)).pack(side='left')
-        lk = tk.Label(ft, text='hub.mrsmitety.com', bg=BG, fg=TEAL, font=(FONT, -13, 'underline'), cursor='hand2')
-        lk.pack(side='left', padx=8); lk.bind('<Button-1>', lambda e: webbrowser.open(HUB))
-        tk.Button(ft, text='ออกจากโปรแกรม', command=host._quit, bg=CARD, fg=DIM, relief='flat', font=(FONT, -12),
-                  padx=10, cursor='hand2', activebackground=LINE).pack(side='right')
-        tk.Button(ft, text='ซ่อนไปที่ถาด', command=self.close, bg=TEAL, fg='#052322', relief='flat', font=(FONT, -12, 'bold'),
-                  padx=10, cursor='hand2', activebackground='#33e6de').pack(side='right', padx=(6, 0))
-        tk.Button(ft, text='เกี่ยวกับ', command=self.about, bg=CARD, fg=FG, relief='flat', font=(FONT, -12),
-                  padx=10, cursor='hand2', activebackground=LINE).pack(side='right', padx=6)
+        # ปุ่มล่าง
+        self.bar = tk.Canvas(body, width=self.IW, height=z(42), bg=BG, highlightthickness=0, bd=0, cursor='hand2')
+        self.bar.pack(pady=(z(12), 0))
+        self.bar.bind('<Button-1>', self.bar_click)
+        self.bar.bind('<Motion>', lambda e: self.draw_bar(self.bar_at(e.x)))
+        self.bar.bind('<Leave>', lambda e: self.draw_bar(None))
+        self.bar_hv = -1
+        self.draw_bar(None)
+
+        ft = tk.Frame(body, bg=BG); ft.pack(pady=(z(10), 0))
+        tk.Label(ft, text='สร้างโดย MrSmitety ·', bg=BG, fg=DIM, font=self.f_sm).pack(side='left')
+        lk = tk.Label(ft, text='hub.mrsmitety.com', bg=BG, fg=mix(TEAL, FG, .7), font=self.f_sm, cursor='hand2')
+        lk.pack(side='left', padx=(z(4), 0)); lk.bind('<Button-1>', lambda e: webbrowser.open(HUB))
         self.update_cards()
+        w.after(50, lambda: dark_titlebar(w))
 
-    def logo(self, fn, sz):
-        try:
-            im = ImageTk.PhotoImage(Image.open(os.path.join(BASE, fn)).convert('RGBA').resize((sz, sz), Image.LANCZOS))
-            self.imgs.append(im); return im
-        except Exception:
-            return None
+    # ── ตัวช่วยวาด
+    def z(self, n):
+        return int(round(n * getattr(self, 'S', 1.0)))
 
-    def card(self, m):
-        k = m['key']
-        f = tk.Frame(self.box, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        f.pack(fill='x', pady=5)
-        lg = self.logo(m['logo'], 52)
+    def rr(self, w, h, r, fill, outline=None, under=BG, im=None, xy=(0, 0)):
+        """สี่เหลี่ยมมุมโค้งขอบเนียน (วาดใหญ่ 3 เท่าแล้วย่อ)"""
+        ss = 3
+        big = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0)); d = ImageDraw.Draw(big)
+        d.rounded_rectangle([0, 0, w * ss - 1, h * ss - 1], r * ss, fill=fill,
+                            outline=outline, width=ss if outline else 0)
+        sm = big.resize((w, h), Image.LANCZOS)
+        if im is None:
+            im = Image.new('RGB', (w, h), under)
+        im.paste(sm, xy, sm)
+        return im
+
+    def circle(self, im, cx, cy, r, fill):
+        ss = 3; big = Image.new('RGBA', (r * 2 * ss, r * 2 * ss), (0, 0, 0, 0))
+        ImageDraw.Draw(big).ellipse([0, 0, r * 2 * ss - 1, r * 2 * ss - 1], fill=fill)
+        sm = big.resize((r * 2, r * 2), Image.LANCZOS); im.paste(sm, (cx - r, cy - r), sm)
+
+    def logo(self, fn, sz, rad=0, off=False, tk_img=True):
+        key = (fn, sz, rad, off)
+        if key not in self.logos:
+            try:
+                im = Image.open(os.path.join(BASE, fn)).convert('RGBA').resize((sz, sz), Image.LANCZOS)
+                if rad:
+                    mk = Image.new('L', (sz * 3, sz * 3), 0)
+                    ImageDraw.Draw(mk).rounded_rectangle([0, 0, sz * 3 - 1, sz * 3 - 1], rad * 3, fill=255)
+                    mk = mk.resize((sz, sz), Image.LANCZOS)
+                    a = im.split()[3]; im.putalpha(Image.composite(a, Image.new('L', (sz, sz), 0), mk))
+                if off:
+                    g = ImageOps.grayscale(im).convert('RGBA'); g.putalpha(im.split()[3])
+                    im = Image.blend(im, g, .85)
+                    im.putalpha(im.split()[3].point(lambda v: int(v * .55)))
+                self.logos[key] = im
+            except Exception:
+                self.logos[key] = None
+        im = self.logos[key]
+        if im is None or not tk_img:
+            return im
+        p = ImageTk.PhotoImage(im); self.imgs.append(p); return p
+
+    def fit(self, text, font, width, lines):
+        """ตัดข้อความให้พอดีความกว้าง ไม่เกินจำนวนบรรทัด (เกินใส่ …)"""
+        out = []; ws = str(text).split(); cur = ''
+        while ws:
+            wd = ws[0]; t = (cur + ' ' + wd).strip()
+            if font.measure(t) <= width:
+                cur = t; ws.pop(0); continue
+            if not cur:                                  # คำเดียวยาวเกิน ตัดตามความกว้าง
+                n = len(wd)
+                while n > 1 and font.measure(wd[:n]) > width:
+                    n -= 1
+                cur = wd[:n]; ws[0] = wd[n:]
+                if not ws[0]:
+                    ws.pop(0)
+            out.append(cur); cur = ''
+            if len(out) == lines:
+                break
+        if cur:
+            out.append(cur)
+        if ws and out:
+            last = out[-1]
+            while last and font.measure(last + '…') > width:
+                last = last[:-1]
+            out[-1] = last.rstrip() + '…'
+        return '\n'.join(out)
+
+    # ── หัว / เฟือง
+    def draw_gear(self, hv):
+        z = self.z; c = self.gear; c.delete('all')
+        bg = mix('#ffffff', BG, .14 if self.sheet_on else (.09 if hv else .05))
+        im = Image.new('RGB', (z(34), z(34)), BG); self.circle(im, z(17), z(17), z(17), bg)
+        p = ImageTk.PhotoImage(im); c._p = p; c.create_image(0, 0, image=p, anchor='nw')
+        c.create_text(z(17), z(17), text='⚙', fill=FG if (hv or self.sheet_on) else '#c6cdd8', font=(FONT, -z(16)))
+
+    # ── เวลาสด
+    def draw_live(self):
+        z = self.z; c = self.live; W, H = self.IW, z(70)
+        lab, sub, tm, col = 'Vision Timer ปิดอยู่', 'กดไทล์ Vision Timer เพื่อเปิด', '--:--', '#5d6675'
+        V = sys.modules.get('mod_vision')
+        if 'vision' in self.host.ctl and V and SET['mods'].get('vision'):
+            try:
+                st = V.state(False)
+                if st.get('off'):
+                    lab, sub, tm, col = 'ตัวจับเวลาปิดอยู่ (ตั้งจากเว็บ)', '', '--:--', '#5d6675'
+                else:
+                    lab, sub, tm = st['label'], st['sub'], st['time']
+                    col = mix(st['col'], '#ffffff', .85)
+                    if getattr(V, 'HIDDEN', False):
+                        sub = 'ซ่อนบนจออยู่ · Ctrl+Alt+V'
+            except Exception:
+                pass
+        sig = (lab, sub, tm, col, W)
+        if sig == getattr(c, '_sig', None):
+            return
+        c._sig = sig; c.delete('all')
+        if not getattr(c, '_bg', None):
+            c._bg = ImageTk.PhotoImage(self.rr(W, H, z(16), TILE))
+        c.create_image(0, 0, image=c._bg, anchor='nw')
+        c.create_text(z(16), z(22), text=lab, fill=T_FG2, font=self.f_row, anchor='w')
+        if sub:
+            c.create_text(z(16), z(46), text=sub, fill=DIM, font=self.f_sm, anchor='w')
+        c.create_text(W - z(16), H // 2, text=tm, fill=col, font=self.f_time, anchor='e')
+
+    # ── ไทล์
+    def tile_state(self, k):
+        h = self.host; m = BYKEY[k]
+        on = bool(SET['mods'].get(k))
+        if k in h.err:
+            txt, tone = h.err[k], 'bad'
+        elif not on:
+            txt, tone = 'ปิดอยู่ · กดเพื่อเปิด', 'off'
+        elif k in h.ctl:
+            try:
+                txt, tone = h.ctl[k].status()
+            except Exception:
+                txt, tone = '', 'dim'
+        else:
+            txt, tone = 'กำลังเปิด…', 'dim'
+        badge = None
+        if flag(k) == 'beta':
+            badge = ('ทดลอง', WARN)
+        elif m.get('new') and not SET.get('new_seen'):
+            badge = ('ใหม่', TEAL)
+        return on, txt, tone, badge
+
+    def layout(self):
+        vis = [k for k in self.tiles if flag(k) != 'off']
+        small = [k for k in vis if k != 'build']
+        pos = {}
+        r = 0
+        if len(small) == 2:
+            pos[small[0]] = (r, 0, 1); pos[small[1]] = (r, 1, 1); r += 1
+        elif small:
+            pos[small[0]] = (r, 0, 2); r += 1
+        if 'build' in vis:
+            pos['build'] = (r, 0, 2)
+        g = self.z(10)
+        for k, t in self.tiles.items():
+            p = pos.get(k)
+            if p == t['pos']:
+                continue
+            t['pos'] = p; t['sig'] = None
+            if p is None:
+                t['cv'].grid_forget(); continue
+            row, col, span = p
+            wide = span == 2
+            wd = self.IW if wide else (self.IW - g) // 2
+            t['cv'].config(width=wd, height=self.z(96 if wide else 158))
+            t['cv'].grid(row=row, column=col, columnspan=span, sticky='w',
+                          padx=(0, g if (col == 0 and not wide) else 0), pady=(0, g))
+
+    def draw_tile(self, k):
+        t = self.tiles[k]; cv = t['cv']
+        if t['pos'] is None:
+            return
+        z = self.z; m = t['m']; c = m.get('soft', m['color'])
+        on, txt, tone, badge = self.tile_state(k)
+        wide = t['pos'][2] == 2
+        W, H = int(cv['width']), int(cv['height'])
+        hv = self.hover[1] if self.hover and self.hover[0] == k else None
+        sig = (on, txt, tone, badge, hv, W, H)
+        if sig == t['sig']:
+            return
+        t['sig'] = sig
+        base = TILE_H if hv == 'body' else TILE
+        fill = mix(c, base, .14) if on else base
+        edge = mix(c, BG, .45) if on else (mix('#ffffff', BG, .10) if hv == 'body' else base)
+        im = self.rr(W, H, z(18), fill, edge)
+        hot = []
+        ic = z(38)
+        ix, iy = (z(16), (H - ic) // 2) if wide else (z(14), z(14))
+        lg = self.logo(m['logo'], ic, z(10), off=not on, tk_img=False)
         if lg:
-            tk.Label(f, image=lg, bg=CARD).pack(side='left', padx=12, pady=12, anchor='n')
-        mid = tk.Frame(f, bg=CARD); mid.pack(side='left', fill='both', expand=True, pady=10)
-        hd = tk.Frame(mid, bg=CARD); hd.pack(anchor='w')
-        tk.Label(hd, text=m['name'], bg=CARD, fg=FG, font=(FONT, -17, 'bold')).pack(side='left')
-        badge = tk.Label(hd, text='', bg=CARD, fg='#052322', font=(FONT, -11, 'bold'), padx=7)
-        tk.Label(mid, text=m['desc'], bg=CARD, fg=DIM, font=(FONT, -13), wraplength=330, justify='left').pack(anchor='w', pady=(2, 0))
-        tk.Label(mid, text=m['keys'], bg=CARD, fg='#66727f', font=(FONT, -12), wraplength=330, justify='left').pack(anchor='w')
-        stl = tk.Label(mid, text='', bg=CARD, fg=DIM, font=(FONT, -13), wraplength=330, justify='left')
-        stl.pack(anchor='w', pady=(4, 0))
-        right = tk.Frame(f, bg=CARD); right.pack(side='right', padx=12, pady=12, anchor='n')
-        sw = Switch(right, m['color'], lambda on, k=k: self.host.set_enabled(k, on)); sw.pack(anchor='e')
-        b1 = tk.Button(right, text='ตั้งค่า ▾', bg=LINE, fg=FG, relief='flat', font=(FONT, -12), padx=8, cursor='hand2',
-                       activebackground='#36475a', activeforeground=FG)
-        b1.config(command=lambda k=k, b=b1: self.menu(k, b))
-        b1.pack(anchor='e', pady=(10, 0))
-        b2 = None
+            im.paste(lg, (ix, iy), lg)
+        mr = z(13)
+        mx, my = (W - z(16) - mr, H // 2) if wide else (W - z(10) - mr, z(10) + mr)
+        self.circle(im, mx, my, mr, mix('#000000', fill, .22 if hv == 'more' else .12))
+        hot.append(('more', mx - mr, my - mr, mx + mr, my + mr))
+        # ปุ่มเลือกบิ้ว
+        pick = None
         if k == 'build':
-            b2 = tk.Button(right, text='เลือกบิ้ว', bg=m['color'], fg='#062012', relief='flat', font=(FONT, -12, 'bold'),
-                           padx=8, cursor='hand2', command=lambda: self.pick())
-            b2.pack(anchor='e', pady=(6, 0))
-        return {'f': f, 'sw': sw, 'st': stl, 'badge': badge, 'b1': b1, 'b2': b2}
+            pw = self.f_pill.measure('เลือกบิ้ว') + z(22); ph = z(28)
+            px1 = (mx - mr - z(8)) if wide else (W - z(14)); px0 = px1 - pw
+            py0 = (H - ph) // 2 if wide else H - z(14) - ph
+            self.rr(pw, ph, ph // 2, mix(c, fill, .34 if hv == 'pick' else .22), im=im, xy=(px0, py0))
+            hot.append(('pick', px0, py0, px1, py0 + ph)); pick = (px0, py0, pw, ph)
+        # ป้ายเปิด/ปิด
+        pill = 'เปิด' if on else 'ปิด'
+        pw = self.f_pill.measure(pill) + z(18); ph = z(20)
+        tx = ix + ic + z(14) if wide else z(14)
+        py = z(62) if wide else H - z(14) - ph
+        self.rr(pw, ph, ph // 2, c if on else mix('#ffffff', fill, .07), im=im, xy=(tx, py))
+        bx = tx + pw + z(6)
+        if badge:
+            bw = self.f_pill.measure(badge[0]) + z(18)
+            self.rr(bw, ph, ph // 2, mix(badge[1], fill, .85), im=im, xy=(bx, py))
+        p = ImageTk.PhotoImage(im); t['img'] = p
+        cv.delete('all'); cv.create_image(0, 0, image=p, anchor='nw')
+        cv.create_text(mx, my - z(1), text='⋯', fill=FG if on else T_OFF, font=(FONT, -z(14), 'bold'))
+        if pick:
+            cv.create_text(pick[0] + pick[2] // 2, pick[1] + pick[3] // 2, text='เลือกบิ้ว',
+                           fill=mix(c, '#ffffff', .55), font=self.f_pill)
+        cv.create_text(tx + pw // 2, py + ph // 2, text=pill, fill='#0b0d12' if on else T_OFF, font=self.f_pill)
+        if badge:
+            cv.create_text(bx + bw // 2, py + ph // 2, text=badge[0], fill='#14110a', font=self.f_pill)
+        # ชื่อ + สถานะ
+        if tone == 'bad':
+            scol = mix(BAD, '#ffffff', .8)
+        elif tone == 'warn':
+            scol = mix(WARN, '#ffffff', .8)
+        elif on and tone != 'off':
+            scol = mix(c, '#ffffff', .7) if tone == 'ok' else T_FG2
+        else:
+            scol = T_FG2 if on else '#7d8797'
+        if wide:
+            right = (pick[0] if pick else mx - mr) - z(10)
+            cv.create_text(tx, z(18), text=m['name'], fill='#ffffff' if on else T_OFF, font=self.f_name, anchor='nw')
+            cv.create_text(tx, z(40), text=self.fit(txt, self.f_txt, right - tx, 1), fill=scol, font=self.f_txt, anchor='nw')
+        else:
+            cv.create_text(z(14), z(62), text=m['name'], fill='#ffffff' if on else T_OFF, font=self.f_name, anchor='nw')
+            cv.create_text(z(14), z(84), text=self.fit(txt, self.f_txt, W - z(28), 2), fill=scol, font=self.f_txt,
+                           anchor='nw', justify='left')
+        t['hot'] = hot
+
+    def hit(self, k, x, y):
+        for name, x0, y0, x1, y1 in self.tiles[k]['hot']:
+            if x0 - 4 <= x <= x1 + 4 and y0 - 4 <= y <= y1 + 4:
+                return name
+        return 'body'
+
+    def tile_hover(self, k, e):
+        new = (k, self.hit(k, e.x, e.y)) if k else None
+        if new != self.hover:
+            old = self.hover; self.hover = new
+            for kk in {x[0] for x in (old, new) if x}:
+                self.draw_tile(kk)
+
+    def tile_click(self, k, e):
+        part = self.hit(k, e.x, e.y)
+        cv = self.tiles[k]['cv']
+        if part == 'more':
+            self.menu(k, cv.winfo_rootx() + e.x - self.z(120), cv.winfo_rooty() + e.y + self.z(14))
+        elif part == 'pick':
+            self.pick()
+        else:
+            self.host.set_enabled(k, not bool(SET['mods'].get(k)))
+            self.update_cards()
 
     def pick(self):
         if 'build' not in self.host.ctl:
@@ -568,59 +831,165 @@ class Home:
         if c:
             c.pick()
 
-    def menu(self, k, btn):
+    def menu(self, k, x, y):
         c = self.host.ctl.get(k)
-        mn = tk.Menu(self.w, tearoff=0, font=(FONT, -13))
+        mn = tk.Menu(self.w, tearoff=0, font=(FONT, -self.z(13)), bg=CARD, fg=FG, activebackground=LINE,
+                     activeforeground=FG, bd=0, relief='flat')
+        mn.add_command(label='  ' + BYKEY[k]['keys'], state='disabled')
+        mn.add_separator()
         if not c:
-            mn.add_command(label='เปิดสวิตช์ก่อนถึงจะตั้งค่าได้', state='disabled')
+            mn.add_command(label='     เปิดสวิตช์ก่อนถึงจะตั้งค่าได้ (กดที่ไทล์)', state='disabled')
         else:
             def fill(menu, acts):
                 for a in acts:
                     if a is None:
                         menu.add_separator()
                     elif isinstance(a[1], list):
-                        sub = tk.Menu(menu, tearoff=0, font=(FONT, -13)); fill(sub, a[1]); menu.add_cascade(label=a[0], menu=sub)
+                        sub = tk.Menu(menu, tearoff=0, font=(FONT, -self.z(13)), bg=CARD, fg=FG, activebackground=LINE,
+                                      activeforeground=FG, bd=0, relief='flat')
+                        fill(sub, a[1]); menu.add_cascade(label='     ' + a[0], menu=sub)
                     else:
                         lab, fn, chk = a
                         on = bool(chk()) if chk else False
-                        menu.add_command(label=('✓  ' if on else '     ') + lab if chk else '     ' + lab,
+                        menu.add_command(label=('  ✓  ' if on else '     ') + lab,
                                          command=lambda fn=fn: (fn(), self.host.refresh()))
             fill(mn, c.actions())
-        mn.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+        mn.tk_popup(x, y)
+
+    # ── แผงตั้งค่ารวม
+    def sheet_rows(self):
+        st = 'มีเวอร์ชันใหม่ ' + str(self.host.update.get('ver')) if self.host.update else 'ล่าสุดแล้ว'
+        return [
+            ('auto', 'เปิด OH Companion พร้อม Windows', ('sw', bool(SET.get('autostart')), FROZEN)),
+            ('hos', 'เปิดหน้านี้ทุกครั้งที่เปิดโปรแกรม', ('sw', bool(SET.get('home_on_start')), True)),
+            ('lnk', 'ทางลัดบนเดสก์ท็อป', ('btn', 'สร้างทางลัด')),
+            ('upd', f'เวอร์ชัน {VERSION} · {st}', ('btn', 'อัปเดต' if self.host.update else 'เกี่ยวกับ')),
+        ]
+
+    def draw_sheet(self):
+        z = self.z; c = self.sheet; rows = self.sheet_rows()
+        RH = z(46); W = self.IW; H = RH * len(rows) + z(10) + z(30)
+        c.config(height=H)
+        im = self.rr(W, H - z(30), z(16), TILE)
+        full = Image.new('RGB', (W, H), BG); full.paste(im, (0, 0))
+        hot = []
+        d = ImageDraw.Draw(full)
+        for i, (key, lab, ctl) in enumerate(rows):
+            y = z(5) + i * RH
+            if i:
+                d.line([z(14), y, W - z(14), y], fill=mix('#ffffff', TILE, .07))
+            if ctl[0] == 'sw':
+                on, en = ctl[1], ctl[2]
+                sw, sh = z(42), z(24); x0 = W - z(14) - sw; y0 = y + (RH - sh) // 2
+                col = (mix(TEAL, TILE, .8) if on else '#3a4252') if en else '#2a303b'
+                self.rr(sw, sh, sh // 2, col, im=full, xy=(x0, y0))
+                kx = x0 + (sw - sh // 2 - z(1) if on else sh // 2 + z(1))
+                self.circle(full, kx, y0 + sh // 2, sh // 2 - z(3), '#ffffff' if en else '#5b6672')
+                hot.append((key, x0 - z(200), y, W, y + RH))
+            else:
+                bw = self.f_pill.measure(ctl[1]) + z(24); bh = z(28); x0 = W - z(14) - bw; y0 = y + (RH - bh) // 2
+                hv = self.sheet_hv == key
+                self.rr(bw, bh, bh // 2, mix('#ffffff', TILE, .14 if hv else .08), im=full, xy=(x0, y0))
+                hot.append((key, x0, y0, x0 + bw, y0 + bh))
+        p = ImageTk.PhotoImage(full); c._p = p
+        c.delete('all'); c.create_image(0, 0, image=p, anchor='nw')
+        for i, (key, lab, ctl) in enumerate(rows):
+            y = z(5) + i * RH + RH // 2
+            dis = ctl[0] == 'sw' and not ctl[2]
+            c.create_text(z(16), y, text=lab, fill='#6b7482' if dis else FG, font=self.f_row, anchor='w')
+            if ctl[0] == 'btn':
+                h = [x for x in hot if x[0] == key][0]
+                c.create_text((h[1] + h[3]) // 2, (h[2] + h[4]) // 2, text=ctl[1], fill=FG, font=self.f_pill)
+        c.create_text(z(4), H - z(14), text='ปิดหน้าต่างนี้ได้ โปรแกรมยังทำงานอยู่ที่ไอคอนในถาด (มุมขวาล่าง)',
+                      fill=DIM, font=self.f_sm, anchor='w')
+        self.sheet_hot = hot
+
+    def sheet_at(self, x, y):
+        for key, x0, y0, x1, y1 in self.sheet_hot:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return key
+        return None
+
+    def sheet_motion(self, e):
+        k = self.sheet_at(e.x, e.y) if e else None
+        self.sheet.config(cursor='hand2' if k else '')
+        if k != self.sheet_hv:
+            self.sheet_hv = k; self.draw_sheet()
+
+    def sheet_click(self, e):
+        k = self.sheet_at(e.x, e.y)
+        if k == 'auto':
+            if FROZEN:
+                self.toggle_auto(not SET.get('autostart'))
+        elif k == 'hos':
+            SET['home_on_start'] = not SET.get('home_on_start'); save_set()
+        elif k == 'lnk':
+            self.shortcut()
+        elif k == 'upd':
+            if self.host.update:
+                UpdateDialog(self.host, self.host.update)
+            else:
+                self.about()
+        if k:
+            self.draw_sheet()
+
+    def toggle_sheet(self, on=None):
+        self.sheet_on = (not self.sheet_on) if on is None else on
+        if self.sheet_on:
+            self.draw_sheet(); self.sheet.pack(pady=(self.z(2), 0), before=self.bar)
+        else:
+            self.sheet.pack_forget()
+        self.draw_gear(False)
+
+    # ── ปุ่มล่าง
+    def bar_at(self, x):
+        return 0 if x < (self.IW - self.z(8)) // 2 else 1
+
+    def draw_bar(self, hv):
+        z = self.z; W, H = self.IW, z(42); bw = (W - z(8)) // 2
+        if hv == self.bar_hv and getattr(self.bar, '_p', None):
+            return
+        self.bar_hv = hv
+        im = Image.new('RGB', (W, H), BG)
+        self.rr(bw, H, z(12), mix('#ffffff', BG, .10 if hv == 0 else .055), im=im, xy=(0, 0))
+        self.rr(bw, H, z(12), '#ffffff' if hv == 1 else FG, im=im, xy=(W - bw, 0))
+        p = ImageTk.PhotoImage(im); self.bar._p = p
+        self.bar.delete('all'); self.bar.create_image(0, 0, image=p, anchor='nw')
+        self.bar.create_text(bw // 2, H // 2, text='ออกจากโปรแกรม', fill=FG, font=self.f_row)
+        self.bar.create_text(W - bw // 2, H // 2, text='ซ่อนไปที่ถาด', fill='#0b0d12', font=(FONT, -z(13), 'bold'))
+
+    def bar_click(self, e):
+        if self.bar_at(e.x) == 0:
+            self.host._quit()
+        else:
+            self.close()
+
+    # ── อัปเดตหน้าจอ
+    def draw_upd(self):
+        z = self.z; c = self.upd; W, H = self.IW, z(46)
+        txt = f'มีเวอร์ชันใหม่ {self.host.update.get("ver")} · ตอนนี้ใช้ {VERSION}'
+        if getattr(c, '_sig', None) == txt:
+            return
+        c._sig = txt
+        im = self.rr(W, H, z(14), mix(WARN, BG, .10), mix(WARN, BG, .40))
+        bw = self.f_pill.measure('ดู / อัปเดต') + z(24); bh = z(28)
+        self.rr(bw, bh, bh // 2, mix(WARN, BG, .85), im=im, xy=(W - z(9) - bw, (H - bh) // 2))
+        p = ImageTk.PhotoImage(im); c._p = p
+        c.delete('all'); c.create_image(0, 0, image=p, anchor='nw')
+        c.create_text(z(14), H // 2, text=txt, fill=mix(WARN, '#ffffff', .75), font=self.f_txt, anchor='w')
+        c.create_text(W - z(9) - bw // 2, H // 2, text='ดู / อัปเดต', fill='#1a1400', font=self.f_pill)
 
     def update_cards(self):
-        h = self.host
-        for m in MODS:
-            k = m['key']; c = self.cards[k]
-            if flag(k) == 'off':
-                c['f'].pack_forget(); continue
-            if not c['f'].winfo_manager():
-                c['f'].pack(fill='x', pady=5)
-            on = bool(SET['mods'].get(k))
-            c['sw'].set(on)
-            if k in h.err:
-                txt, tone = h.err[k], 'bad'
-            elif not on:
-                txt, tone = 'ปิดอยู่ · กดสวิตช์เพื่อเปิด', 'dim'
-            elif k in h.ctl:
-                try:
-                    txt, tone = h.ctl[k].status()
-                except Exception:
-                    txt, tone = '', 'dim'
-            else:
-                txt, tone = 'กำลังเปิด…', 'dim'
-            c['st'].config(text=('● ' + txt) if txt else '', fg=SCOL.get(tone, DIM))
-            fl = flag(k)
-            if fl == 'beta':
-                c['badge'].config(text='ทดลอง', bg=WARN); c['badge'].pack(side='left', padx=8)
-            elif m.get('new') and not SET.get('new_seen'):
-                c['badge'].config(text='ใหม่', bg=TEAL); c['badge'].pack(side='left', padx=8)
-            else:
-                c['badge'].pack_forget()
-        if h.update:
-            self.upd_l.config(text=f'มีเวอร์ชันใหม่ {h.update.get("ver")} (ตอนนี้ใช้ {VERSION})')
+        self.layout()
+        for k in self.tiles:
+            self.draw_tile(k)
+        self.draw_live()
+        if self.host.update:
+            self.draw_upd()
             if not self.upd.winfo_manager():
-                self.upd.pack(fill='x', padx=18, pady=(0, 6), before=self.box)
+                self.upd.pack(pady=(0, self.z(10)), before=self.live)
+        if self.sheet_on:
+            self.draw_sheet()
 
     def tick(self):
         if self.w.winfo_viewable():
@@ -639,6 +1008,8 @@ class Home:
         w.lift(); w.focus_force()
         self.update_cards()
         w.after(1000, self.tick)
+        if os.environ.get('OC_UITEST'):                 # ใช้ตอนทดสอบบน CI: เปิดแผงตั้งค่าให้ถ่ายภาพ
+            w.after(int(os.environ['OC_UITEST']) * 1000, lambda: self.toggle_sheet(True))
 
     def close(self):
         try:
@@ -673,34 +1044,32 @@ class Home:
                 pass
         self.w.after(60, chk)
 
-    def toggle_auto(self):
-        on = bool(self.auto.get())
+    def toggle_auto(self, on):
         if set_autostart(on):
             SET['autostart'] = on; save_set()
-        else:
-            self.auto.set(not on)
 
     def about(self):
         d = tk.Toplevel(self.w); d.title('เกี่ยวกับ ' + APP); d.configure(bg=BG); d.resizable(False, False)
         d.transient(self.w)
         d.geometry('+%d+%d' % (self.w.winfo_rootx() + 20, self.w.winfo_rooty() + 40))
-        lg = self.logo('oh_companion.png', 72)
+        lg = self.logo('oh_companion.png', self.z(72), self.z(16))
         if lg:
             tk.Label(d, image=lg, bg=BG).pack(pady=(18, 6))
-        tk.Label(d, text=f'{APP}  v{VERSION}', bg=BG, fg=FG, font=(FONT, -20, 'bold')).pack()
-        tk.Label(d, text='สร้างโดย MrSmitety', bg=BG, fg=TEAL, font=(FONT, -15, 'bold')).pack(pady=(2, 10))
+        tk.Label(d, text=f'{APP}  v{VERSION}', bg=BG, fg=FG, font=(FONT, -self.z(20), 'bold')).pack()
+        tk.Label(d, text='สร้างโดย MrSmitety', bg=BG, fg=mix(TEAL, FG, .7), font=(FONT, -self.z(15), 'bold')).pack(pady=(2, 10))
         txt = ('รวม Vision Timer · Thai Tooltip · Build Overlay ไว้ในโปรแกรมเดียว\n'
                'ทุกส่วนอ่านจากภาพหน้าจออย่างเดียว ไม่แก้ไฟล์เกม ไม่อ่านหน่วยความจำ\n'
                'และไม่กดปุ่มแทนผู้เล่น · ทีมงานเกมเป็นผู้ตัดสินเรื่องโปรแกรมภายนอกเสมอ\n\n'
                'การตั้งค่าแต่ละส่วนเก็บไว้ที่ %APPDATA% (MrSmitetyVision, OHThaiTooltip,\n'
                'OHBuildOverlay, OHCompanion) · ใช้ค่าเดิมจากโปรแกรมตัวเดิมต่อได้เลย')
-        tk.Label(d, text=txt, bg=BG, fg=DIM, font=(FONT, -13), justify='center').pack(padx=24)
+        tk.Label(d, text=txt, bg=BG, fg=DIM, font=(FONT, -self.z(13)), justify='center').pack(padx=24)
         bf = tk.Frame(d, bg=BG); bf.pack(pady=16)
         for t, fn in (('เปิดเว็บ hub', lambda: webbrowser.open(HUB)),
                       ('แจ้งปัญหา / สอบถาม', lambda: webbrowser.open(HUB + '/#oh-addons')),
                       ('เปิดโฟลเดอร์ข้อมูล', lambda: os.startfile(DATA) if IS_WIN else None)):
-            tk.Button(bf, text=t, command=fn, bg=CARD, fg=FG, relief='flat', font=(FONT, -12), padx=10,
-                      cursor='hand2', activebackground=LINE).pack(side='left', padx=4)
+            tk.Button(bf, text=t, command=fn, bg=CARD, fg=FG, relief='flat', font=(FONT, -self.z(12)), padx=10,
+                      cursor='hand2', activebackground=LINE, activeforeground=FG).pack(side='left', padx=4)
+        d.after(50, lambda: dark_titlebar(d))
 
 
 # ───────────── อัปเดต ─────────────
