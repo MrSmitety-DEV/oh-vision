@@ -1,0 +1,46 @@
+name: Test Vision (vision-next)
+
+# ทดสอบหน้าตาใหม่บนเครื่อง Windows จริง: เปิดโปรแกรม ถ่ายภาพหน้าจอแต่ละช่วงเวลา แล้ว build .exe เก็บเป็น artifact (ไม่ปล่อย Release)
+on:
+  push:
+    branches: [vision-next]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: python -m pip install pyinstaller pillow pystray
+      - name: Self-test (screenshots)
+        working-directory: vision
+        shell: pwsh
+        run: |
+          $env:ECHO_SELFTEST = "$env:GITHUB_WORKSPACE\selftest"
+          $p = Start-Process python -ArgumentList '"OH-Vision Time Tracker.pyw"' -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; Write-Host "timeout" }
+          Copy-Item "$env:APPDATA\MrSmitetyVision\OH-Vision Time Tracker.log" "$env:GITHUB_WORKSPACE\selftest\" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:GITHUB_WORKSPACE\selftest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selftest
+          path: selftest
+      - name: Build exe
+        working-directory: vision
+        run: >
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name "OH-Vision-Time-Tracker" --icon vision.ico --add-data "vision.ico;." --add-data "boss_icon.png;."
+          --add-data "echo_assets;echo_assets"
+          --paths . --hidden-import oc_notice --hidden-import echo_hud
+          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32
+          --exclude-module numpy --exclude-module PIL.ImageQt --exclude-module PyQt5 --exclude-module PyQt6
+          --exclude-module PySide6 --exclude-module matplotlib --exclude-module scipy --exclude-module pandas
+          "OH-Vision Time Tracker.pyw"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OH-Vision-Time-Tracker-next
+          path: vision/dist/OH-Vision-Time-Tracker.exe

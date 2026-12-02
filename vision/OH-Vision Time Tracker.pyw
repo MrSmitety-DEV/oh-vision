@@ -37,7 +37,7 @@ def crash(exc_type, exc, tb):
     os._exit(1)
 sys.excepthook = crash
 
-VERSION = '1.2.3'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
+VERSION = '1.3.0'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
 APP = 'MrSmitetyVision'
 PORT = 47615
 SB_URL = 'https://ejletwoddaqdnjjqjwun.supabase.co'
@@ -71,6 +71,9 @@ def save_cfg():
 CFG = load_cfg()
 CFG.setdefault('x', 40); CFG.setdefault('y', 40); CFG.setdefault('alpha', 0.88); CFG.setdefault('size', 'm')
 CFG['locked'] = False; CFG.setdefault('beep', True); CFG.setdefault('settings', dict(DEFAULT))
+# หน้าตาใหม่ (Halo) + เสียง: quality = 'max' (เอฟเฟกต์เต็ม) / 'classic' (ไม่มีเอฟเฟกต์ สำหรับคอมไม่แรง)
+for _k, _v in (('quality', 'max'), ('vol', 70), ('muted', False), ('snd_on', True), ('snd_spawn', True), ('snd_end60', True), ('snd_heart', True)):
+    CFG.setdefault(_k, _v)
 
 def parse_iso(v):
     from datetime import datetime
@@ -146,6 +149,11 @@ try:
     HAS_PIL = True
 except Exception:
     HAS_PIL = False
+try:
+    import echo_hud
+    HAS_ECHO = HAS_PIL
+except Exception as _e:
+    HAS_ECHO = False
 
 FONT_DIRS = [os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts'), '/usr/share/fonts/opentype/tlwg', '/usr/share/fonts/opentype/inter']
 def _font(names, size):
@@ -237,15 +245,19 @@ try: root.iconbitmap(os.path.join(RES, 'vision.ico'))
 except Exception: pass
 root.report_callback_exception = lambda et, ev, tb: log('CALLBACK ERROR\n' + ''.join(traceback.format_exception(et, ev, tb)))
 root.overrideredirect(True); root.attributes('-topmost', True)
-try: root.attributes('-alpha', float(CFG['alpha']))
-except Exception: pass
-if WIN:
+HALO = WIN and HAS_ECHO          # หน้าตาใหม่: หน้าต่างโปร่งใสทีละพิกเซล (UpdateLayeredWindow) ห้ามตั้ง -alpha / -transparentcolor
+if not HALO:
+    try: root.attributes('-alpha', float(CFG['alpha']))
+    except Exception: pass
+if WIN and not HALO:
     root.configure(bg=KEY)
     try: root.attributes('-transparentcolor', KEY)
     except Exception: pass
-else:
+elif not WIN:
     root.configure(bg=C_BG)
-cv = tk.Canvas(root, bg=KEY if WIN else C_BG, highlightthickness=0, bd=0); cv.pack(fill='both', expand=True)
+else:
+    root.configure(bg='black')
+cv = tk.Canvas(root, bg='black' if HALO else (KEY if WIN else C_BG), highlightthickness=0, bd=0); cv.pack(fill='both', expand=True)
 
 if WIN:
     import ctypes
@@ -308,8 +320,15 @@ def toggle_lock():
     if BW.win: set_clickthrough(CFG['locked'], BW.win)
     HINT[:] = ['ปลดล็อก: Ctrl+Alt+L' if CFG['locked'] else 'ปลดล็อกแล้ว', time.time() + 4]; _last['sig'] = None
 
+HALO_SCALE = {'s': 0.75, 'm': 1.0, 'l': 1.3}
+def win_size():
+    if HALO and ECHO.r:
+        return ECHO.r.W, ECHO.r.H
+    return SIZES.get(CFG['size'], SIZES['m'])
 def apply_size():
-    w, h = SIZES.get(CFG['size'], SIZES['m'])
+    if HALO and ECHO.r and abs(ECHO.r.s - HALO_SCALE.get(CFG['size'], 1.0)) > 1e-6:
+        ECHO.r.set_scale(HALO_SCALE.get(CFG['size'], 1.0))
+    w, h = win_size()
     vw, vh = root.winfo_vrootwidth() or root.winfo_screenwidth(), root.winfo_vrootheight() or root.winfo_screenheight()
     if not (-w < int(CFG['x']) < vw - 20 and 0 <= int(CFG['y']) < vh - 20): CFG['x'], CFG['y'] = 40, 40
     root.geometry('%dx%d+%d+%d' % (w, h, int(CFG['x']), int(CFG['y'])))
@@ -324,7 +343,9 @@ def on_move(e):
 def on_release(e): save_cfg()
 cv.bind('<ButtonPress-1>', on_press); cv.bind('<B1-Motion>', on_move); cv.bind('<ButtonRelease-1>', on_release)
 
+SELFTEST = os.environ.get('ECHO_SELFTEST')     # ใช้ทดสอบอัตโนมัติบน GitHub Actions เท่านั้น
 def resync():
+    if SELFTEST: return
     def job():
         fetch_settings(); sync_clock(); root.after(0, lambda: draw(force=True))
     threading.Thread(target=job, daemon=True).start()
@@ -336,13 +357,21 @@ def build_menu():
     menu.add_command(label='ซ่อน   Ctrl+Alt+V', command=toggle_hide)
     sub = tk.Menu(menu, tearoff=0)
     for a in (1.0, 0.88, 0.7, 0.5):
-        sub.add_radiobutton(label='%d%%' % (a * 100), command=lambda a=a: (CFG.update(alpha=a), root.attributes('-alpha', a), save_cfg()))
+        sub.add_radiobutton(label='%d%%' % (a * 100), command=lambda a=a: set_alpha_any(a))
     menu.add_cascade(label='ความทึบ', menu=sub)
     sz = tk.Menu(menu, tearoff=0)
     for k, n in (('s', 'เล็ก'), ('m', 'กลาง'), ('l', 'ใหญ่')):
         sz.add_radiobutton(label=n, command=lambda k=k: (CFG.update(size=k), save_cfg(), apply_size(), draw(force=True)))
     menu.add_cascade(label='ขนาด', menu=sz)
-    menu.add_command(label=('✓ ' if CFG['beep'] else '    ') + 'เสียงเตือน 1 นาทีก่อนเริ่ม', command=lambda: (CFG.update(beep=not CFG['beep']), save_cfg()))
+    if HALO:
+        q = tk.Menu(menu, tearoff=0)
+        for k, n in (('max', 'Max · เอฟเฟกต์เต็ม'), ('classic', 'Classic · ไม่มีเอฟเฟกต์ (คอมไม่แรง)')):
+            q.add_radiobutton(label=n, command=lambda k=k: set_quality(k))
+        menu.add_cascade(label='คุณภาพ: ' + ('Max' if CFG['quality'] == 'max' else 'Classic'), menu=q)
+        menu.add_command(label='ตั้งค่าเสียง / ความดัง…', command=open_sound_settings)
+        menu.add_command(label=('✓ ' if CFG['muted'] else '    ') + 'ปิดเสียงทั้งหมด', command=toggle_mute)
+    else:
+        menu.add_command(label=('✓ ' if CFG['beep'] else '    ') + 'เสียงเตือน 1 นาทีก่อนเริ่ม', command=lambda: (CFG.update(beep=not CFG['beep']), save_cfg()))
     menu.add_command(label='การ์ดบิ้ว: เปิดจากลิงก์ที่ก๊อปไว้', command=build_from_clipboard)
     if BW.win: menu.add_command(label='ปิดการ์ดบิ้ว', command=build_card_close)
     menu.add_command(label='ซิงก์เวลา + โหลดรอบใหม่', command=resync)
@@ -365,9 +394,51 @@ def state(force):
             'label': ('%s · เหลือ' if vis else '%s · เริ่มใน') % S['name'],
             'time': fmt(left), 'sub': HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else 'ถัดไป ' + hhmmss(nxt)),
             'locked': CFG['locked'], 'off': S.get('on') == '0'}
+class _Echo: r = None; win = None; snd = None; alerts = None; last_t = None; sig = None
+ECHO = _Echo()
+def set_alpha_any(a):
+    CFG.update(alpha=a); save_cfg()
+    if HALO: ECHO.sig = None
+    else: root.attributes('-alpha', a)
+def set_quality(k):
+    CFG['quality'] = k; save_cfg(); ECHO.sig = None
+def toggle_mute():
+    CFG['muted'] = not CFG['muted']; save_cfg()
+    if ECHO.snd: ECHO.snd.set_volume(CFG['vol'], CFG['muted'])
+def echo_init():
+    """เตรียมตัววาด Halo + เสียง (เรียกหลังหน้าต่างขึ้นแล้ว)"""
+    global HALO
+    try:
+        ECHO.r = echo_hud.EchoRenderer(RES, F, HALO_SCALE.get(CFG['size'], 1.0))
+        ECHO.snd = echo_hud.Sound(APP); ECHO.snd.set_volume(CFG['vol'], CFG['muted'])
+        ECHO.alerts = echo_hud.Alerts(ECHO.snd)
+        if HALO: ECHO.win = echo_hud.LayeredWindow(hwnd())
+    except Exception as e:
+        log('Halo ใช้ไม่ได้ -> กลับไปใช้การ์ดเดิม: %r' % e); HALO = False; ECHO.win = None
+        try: root.attributes('-alpha', float(CFG['alpha'])); root.configure(bg=KEY); root.attributes('-transparentcolor', KEY); cv.configure(bg=KEY)
+        except Exception: pass
+def draw_halo(force=False):
+    S = CFG['settings']; t = now(); vis, left, frac = phase(t); L = float(S['len']) * 60
+    q = CFG.get('quality', 'max'); fx = q == 'max'
+    vs = echo_hud.visual_state(vis, left, L, q)
+    if CFG.get('snd_on', True) and S.get('on') != '0': ECHO.alerts.tick(vis, left, vs, CFG)
+    if S.get('on') == '0': label, tm, vs = 'ตัวจับเวลาปิดอยู่', '--:--', {'ph': 'rest', 'br': 0.0, 'mix': 0.0, 'cycles': None}
+    else: label, tm = ('%s · เหลือ' if vis else '%s · เกิดใน') % S['name'], fmt(left)
+    sub = HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else '')
+    if not fx:     # Classic: วาดใหม่เฉพาะเมื่อมีอะไรเปลี่ยน
+        sig = (label, tm, sub, vs['ph'], vs['mix'], ECHO.r.s, CFG['alpha'], CFG['x'], CFG['y'])
+        if sig == ECHO.sig: return
+        ECHO.sig = sig
+    dt = 0.0 if ECHO.last_t is None else min(0.2, t - ECHO.last_t); ECHO.last_t = t
+    im = ECHO.r.render(label, tm, vs, dt, sub, fx)
+    ECHO.win.show(im, root.winfo_x(), root.winfo_y(), float(CFG['alpha']))
 def draw(force=False):
+    if HALO and ECHO.win:
+        try: return draw_halo(force)
+        except Exception as e:
+            log('draw_halo: %r\n%s' % (e, traceback.format_exc())); return
     w, h = SIZES.get(CFG['size'], SIZES['m']); st = state(force)
-    if CFG['beep'] and st['soon'] and _last['beeped'] != int((st['t'] + st['left']) // 60):
+    if CFG['beep'] and not HALO and st['soon'] and _last['beeped'] != int((st['t'] + st['left']) // 60):
         _last['beeped'] = int((st['t'] + st['left']) // 60); beep()
     if st['off']:
         st.update(label='ตัวจับเวลาปิดอยู่', time='--:--', sub='เปิดที่หน้าแอดมิน', col=C_MUT, frac=0)
@@ -390,6 +461,49 @@ def draw(force=False):
         cv.create_text(12, h - 8, anchor='sw', text=st['time'], fill=C_TXT, font=(FONT_TK, h // 3, 'bold'))
         cv.create_text(w - 10, h - 10, anchor='se', text=st['sub'], fill=C_MUT, font=(FONT_TK, max(7, h // 10)))
 
+# ── หน้าต่างตั้งค่าเสียง: ความดัง 0–100 (ทีละ 1%) · ปิดเสียง · เลือกเสียงที่ต้องการ
+SNDWIN = [None]
+def open_sound_settings():
+    if SNDWIN[0] is not None:
+        try: SNDWIN[0].deiconify(); SNDWIN[0].lift(); return
+        except Exception: SNDWIN[0] = None
+    w = tk.Toplevel(root); SNDWIN[0] = w; w.title('ตั้งค่าเสียง · The Echo'); w.attributes('-topmost', True); w.resizable(False, False)
+    try: w.iconbitmap(os.path.join(RES, 'vision.ico'))
+    except Exception: pass
+    BG, FG, MU = '#141925', '#eef2f8', '#93a0b4'; w.configure(bg=BG, padx=18, pady=14)
+    fnt = (FONT_TK, 10); fb = (FONT_TK, 11, 'bold')
+    def lab(t, **k): return tk.Label(w, text=t, bg=BG, fg=k.pop('fg', FG), font=k.pop('font', fnt), anchor='w', **k)
+    lab('ความดัง', font=fb).grid(row=0, column=0, sticky='w', columnspan=3)
+    vv = tk.IntVar(value=int(CFG['vol'])); mv = tk.BooleanVar(value=bool(CFG['muted']))
+    pct = lab('%d%%' % vv.get(), font=fb, width=5)
+    def on_vol(_=None):
+        CFG['vol'] = int(float(vv.get())); pct.config(text=('ปิด' if mv.get() else '%d%%' % CFG['vol']))
+        ECHO.snd and ECHO.snd.set_volume(CFG['vol'], CFG['muted']); save_cfg()
+    sc = tk.Scale(w, from_=0, to=100, resolution=1, orient='horizontal', length=260, variable=vv, command=on_vol, showvalue=False,
+                  bg=BG, fg=FG, troughcolor='#2a3142', highlightthickness=0, activebackground='#ffc65a', sliderrelief='flat', bd=0)
+    sc.grid(row=1, column=0, columnspan=2, sticky='we', pady=(4, 0)); pct.grid(row=1, column=2, padx=(8, 0))
+    def kb(e):
+        vv.set(max(0, min(100, vv.get() + (1 if e.keysym in ('Right', 'Up') else -1)))); on_vol()
+    sc.bind('<Left>', kb); sc.bind('<Right>', kb); sc.bind('<Up>', kb); sc.bind('<Down>', kb); sc.focus_set()
+    def on_mute():
+        CFG['muted'] = bool(mv.get()); on_vol()
+    tk.Checkbutton(w, text='ปิดเสียงทั้งหมด (Mute)', variable=mv, command=on_mute, bg=BG, fg=FG, selectcolor='#2a3142', activebackground=BG,
+                   activeforeground=FG, font=fnt, anchor='w').grid(row=2, column=0, columnspan=3, sticky='w', pady=(4, 10))
+    lab('เสียงที่ต้องการ', font=fb).grid(row=3, column=0, sticky='w', columnspan=3)
+    rows = (('snd_spawn', 'เตือนก่อนบอสเกิด 1 นาที / 30 วิ / 10 วิ', 's30'),
+            ('snd_end60', 'เตือนบอสจะหมดในอีก 60 วิ', 'e60'),
+            ('snd_heart', 'เสียงหัวใจเต้น 30 วิสุดท้าย + ตอนหมดเวลา', 'hb12'))
+    for i, (k, t, demo) in enumerate(rows):
+        v = tk.BooleanVar(value=bool(CFG.get(k, True)))
+        tk.Checkbutton(w, text=t, variable=v, command=lambda k=k, v=v: (CFG.__setitem__(k, bool(v.get())), save_cfg()), bg=BG, fg=FG,
+                       selectcolor='#2a3142', activebackground=BG, activeforeground=FG, font=fnt, anchor='w').grid(row=4 + i, column=0, columnspan=2, sticky='w')
+        tk.Button(w, text='▶ ฟัง', command=lambda d=demo: ECHO.snd and ECHO.snd.play(d), bg='#2a3142', fg=FG, relief='flat', font=fnt,
+                  activebackground='#3a4560', activeforeground=FG, padx=8).grid(row=4 + i, column=2, padx=(8, 0), pady=2)
+    lab('ปรับทีละ 1% ด้วยลูกศรซ้าย/ขวาได้', fg=MU).grid(row=8, column=0, columnspan=3, sticky='w', pady=(10, 0))
+    def close(): SNDWIN[0] = None; w.destroy()
+    w.protocol('WM_DELETE_WINDOW', close)
+    w.update_idletasks(); w.geometry('+%d+%d' % (max(0, root.winfo_x()), max(0, root.winfo_y() + 40)))
+
 # ── ไอคอนในถาดระบบ (มุมขวาล่างของ Windows) กดแล้วมีเมนูแยก
 import queue as _q
 CALLQ = _q.Queue()                      # งานจากเธรดถาด -> ทำในเธรดหน้าต่าง
@@ -409,14 +523,18 @@ def start_tray():
     try: img = Image.open(os.path.join(RES, 'vision.ico'))
     except Exception: img = Image.new('RGBA', (64, 64), (180, 140, 255, 255))
     q = lambda f: (lambda icon, item: CALLQ.put(f))
-    def set_size(k): CFG.update(size=k); save_cfg(); apply_size(); _last['sig'] = None
-    def set_alpha(a): CFG.update(alpha=a); root.attributes('-alpha', a); save_cfg()
+    def set_size(k): CFG.update(size=k); save_cfg(); apply_size(); _last['sig'] = None; ECHO.sig = None
+    def set_alpha(a): set_alpha_any(a)
     def show_only():
         if HIDDEN: toggle_hide()
     menu = Menu(
         Item('แสดง / ซ่อน  (Ctrl+Alt+V)', q(toggle_hide), default=True),
         Item('ล็อก คลิกทะลุ  (Ctrl+Alt+L)', q(toggle_lock), checked=lambda i: CFG['locked']),
-        Item('เสียงเตือน 1 นาทีก่อนเริ่ม', q(lambda: (CFG.update(beep=not CFG['beep']), save_cfg())), checked=lambda i: CFG['beep']),
+        Item('คุณภาพ', Menu(Item('Max · เอฟเฟกต์เต็ม', q(lambda: set_quality('max')), radio=True, checked=lambda i: CFG['quality'] == 'max'),
+                            Item('Classic · ไม่มีเอฟเฟกต์', q(lambda: set_quality('classic')), radio=True, checked=lambda i: CFG['quality'] == 'classic')), visible=HALO),
+        Item('ตั้งค่าเสียง / ความดัง…', q(open_sound_settings), visible=HALO),
+        Item('ปิดเสียงทั้งหมด', q(toggle_mute), checked=lambda i: CFG['muted'], visible=HALO),
+        Item('เสียงเตือน 1 นาทีก่อนเริ่ม', q(lambda: (CFG.update(beep=not CFG['beep']), save_cfg())), checked=lambda i: CFG['beep'], visible=not HALO),
         Item('ขนาด', Menu(*[Item(n, q(lambda k=k: set_size(k)), radio=True, checked=lambda i, k=k: CFG['size'] == k) for k, n in (('s', 'เล็ก'), ('m', 'กลาง'), ('l', 'ใหญ่'))])),
         Item('ความทึบ', Menu(*[Item('%d%%' % (a * 100), q(lambda a=a: set_alpha(a)), radio=True, checked=lambda i, a=a: abs(float(CFG['alpha']) - a) < .01) for a in (1.0, 0.88, 0.7, 0.5)])),
         Item('การ์ดบิ้ว: เปิดจากลิงก์ที่ก๊อปไว้', q(build_from_clipboard)),
@@ -570,7 +688,7 @@ _note_until = [0]
 def loop():
     show_note = time.time() < _note_until[0]
     draw(force=show_note)
-    root.after(250, loop)
+    root.after(33 if (HALO and ECHO.win and CFG.get('quality', 'max') == 'max' and not HIDDEN) else 250, loop)
 
 def server():
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -594,7 +712,10 @@ def periodic_sync():
     root.after(30 * 60 * 1000, periodic_sync)
 
 threading.Thread(target=server, daemon=True).start()
-apply_size(); root.update_idletasks(); root.deiconify(); root.lift(); set_clickthrough(CFG['locked'])
+apply_size(); root.update_idletasks(); root.deiconify(); root.lift()
+if HAS_ECHO: echo_init(); apply_size(); root.update_idletasks()
+set_clickthrough(CFG['locked'])
+log('halo=%s quality=%s' % (bool(HALO and ECHO.win), CFG.get('quality')))
 # โชว์ทันทีด้วยค่าที่จำไว้ แล้วซิงก์เวลา/โหลดรอบในเบื้องหลัง (ได้ผลภายในไม่กี่วินาที)
 SYNC_NOTE = 'กำลังซิงก์…'; resync(); _note_until[0] = time.time() + 8
 log('window at %s,%s size %s pil=%s' % (CFG['x'], CFG['y'], CFG['size'], HAS_PIL))
@@ -602,6 +723,30 @@ poll_hotkeys(); poll_calls(); loop();
 if HAS_PIL: start_tray()
 if HAS_PIL and CFG.get('build_id'): build_card_open(CFG['build_id'])
 root.after(30 * 60 * 1000, periodic_sync)
+if SELFTEST:
+    def _selftest():
+        from PIL import ImageGrab
+        from datetime import datetime, timezone, timedelta
+        out = SELFTEST; os.makedirs(out, exist_ok=True); L = 30 * 60
+        CFG['x'], CFG['y'] = 60, 60; root.geometry('+60+60')
+        plan = [('soon_30', False, 30), ('soon_3', False, 3), ('boss_start', True, L - 0.5), ('boss_mid', True, 900), ('boss_end40', True, 40), ('boss_end8', True, 8)]
+        steps = []
+        for q in ('max', 'classic'):
+            for name, vis, left in plan: steps.append((q, name, vis, left))
+        def go(i):
+            if i >= len(steps):
+                log('selftest done'); quit_app(); return
+            q, name, vis, left = steps[i]; CFG['quality'] = q; ECHO.sig = None; ECHO.r.notes and ECHO.r.notes.ps.clear()
+            t = now(); a = t - (L - left) if vis else t - L - (30 * 60 - left)
+            CFG['settings'] = dict(DEFAULT, anchor=datetime.fromtimestamp(a, timezone(timedelta(hours=7))).isoformat())
+            def shot():
+                w, h = win_size(); x, y = root.winfo_x(), root.winfo_y()
+                try: ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True).save(os.path.join(out, '%s_%s.png' % (q, name)))
+                except Exception as e: log('grab %r' % e)
+                go(i + 1)
+            root.after(2500, shot)
+        go(0)
+    root.after(3000, _selftest)
 try:                                       # แจ้งว่ามี OH Companion แล้ว (เลือกย้ายหรือไม่ก็ได้)
     import oc_notice
     oc_notice.check(root, 'OH-Vision Time Tracker', CFG_DIR, quit_app, lambda *a: log(' '.join(str(x) for x in a)))

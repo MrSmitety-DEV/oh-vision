@@ -3,6 +3,7 @@ name: Build OH Companion
 # Release แยก (tag oh-companion-vX.Y.Z) ไม่ตั้งเป็น latest เพื่อไม่ให้ลิงก์ releases/latest ของ Thai Tooltip เปลี่ยน
 on:
   push:
+    branches: [main]
     paths:
       - 'oh-companion/**'
       - '.github/workflows/build-oh-companion.yml'
