@@ -54,6 +54,10 @@ def toggle_existing():
         return False
 
 log('start v%s python %s' % (VERSION, sys.version.split()[0]))
+try:
+    import oh_update; oh_update.early(log)              # โหมดสลับไฟล์หลังโหลดเวอร์ชันใหม่ (ต้องมาก่อนเช็คตัวที่เปิดอยู่)
+except Exception as _e:
+    log('update early %r' % _e)
 if toggle_existing():
     log('มีตัวเปิดอยู่แล้ว -> สั่งปิด'); sys.exit(0)
 
@@ -604,7 +608,10 @@ if HAS_PIL and CFG.get('build_id'): build_card_open(CFG['build_id'])
 root.after(30 * 60 * 1000, periodic_sync)
 try:                                       # แจ้งว่ามี OH Companion แล้ว (เลือกย้ายหรือไม่ก็ได้)
     import oc_notice
-    oc_notice.check(root, 'OH-Vision Time Tracker', CFG_DIR, quit_app, lambda *a: log(' '.join(str(x) for x in a)))
+    import oh_update                                    # อัปเดตตัวเองจากเว็บ (หลักการเดียวกับ OH Companion)
+    oh_update.check(root, 'OH-Vision Time Tracker', VERSION, 'oh-vision.json', CFG_DIR, quit_app, lambda *a: log(' '.join(str(x) for x in a)),
+                    icon=os.path.join(RES, 'vision.ico'))
+    oc_notice.check(root, 'OH-Vision Time Tracker', CFG_DIR, quit_app, lambda *a: log(' '.join(str(x) for x in a)), delay_ms=20000)
 except Exception as e:
     log('notice %r' % e)
 root.mainloop()
