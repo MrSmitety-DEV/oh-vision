@@ -54,6 +54,10 @@ def toggle_existing():
         return False
 
 log('start v%s python %s' % (VERSION, sys.version.split()[0]))
+try:
+    import oh_update; oh_update.early(log)              # โหมดสลับไฟล์หลังโหลดเวอร์ชันใหม่ (ต้องมาก่อนเช็คตัวที่เปิดอยู่)
+except Exception as _e:
+    log('update early %r' % _e)
 if toggle_existing():
     log('มีตัวเปิดอยู่แล้ว -> สั่งปิด'); sys.exit(0)
 
@@ -735,7 +739,17 @@ if SELFTEST:
             for name, vis, left in plan: steps.append((q, name, vis, left))
         def go(i):
             if i >= len(steps):
-                log('selftest done'); quit_app(); return
+                import oh_update
+                j = {'ver': '9.9.9', 'size': 21000000, 'url': 'https://example.invalid/x.exe',
+                     'changes': [{'ver': '9.9.9', 'date': '2026-12-03', 'items': [{'type': 'new', 'text': 'ทดสอบหน้าต่างอัปเดต'}, {'type': 'fix', 'text': 'แก้ไขเล็กน้อย'}]}]}
+                dlg = oh_update.Dialog(root, 'OH-Vision Time Tracker', VERSION, j, CFG_DIR, quit_app, log, None)
+                def shot_dlg():
+                    try:
+                        d = dlg.d; x, y, w, h = d.winfo_rootx(), d.winfo_rooty(), d.winfo_width(), d.winfo_height()
+                        ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True).save(os.path.join(out, 'zz_update_dialog.png'))
+                    except Exception as e: log('grab dlg %r' % e)
+                    log('selftest done'); quit_app()
+                root.after(1500, shot_dlg); return
             q, name, vis, left = steps[i]; CFG['quality'] = q; ECHO.sig = None; ECHO.r.notes and ECHO.r.notes.ps.clear()
             t = now(); a = t - (L - left) if vis else t - L - (30 * 60 - left)
             CFG['settings'] = dict(DEFAULT, anchor=datetime.fromtimestamp(a, timezone(timedelta(hours=7))).isoformat())
@@ -749,7 +763,10 @@ if SELFTEST:
     root.after(3000, _selftest)
 try:                                       # แจ้งว่ามี OH Companion แล้ว (เลือกย้ายหรือไม่ก็ได้)
     import oc_notice
-    oc_notice.check(root, 'OH-Vision Time Tracker', CFG_DIR, quit_app, lambda *a: log(' '.join(str(x) for x in a)))
+    import oh_update                                    # อัปเดตตัวเองจากเว็บ (หลักการเดียวกับ OH Companion)
+    oh_update.check(root, 'OH-Vision Time Tracker', VERSION, 'oh-vision.json', CFG_DIR, quit_app, lambda *a: log(' '.join(str(x) for x in a)),
+                    icon=os.path.join(RES, 'vision.ico'))
+    oc_notice.check(root, 'OH-Vision Time Tracker', CFG_DIR, quit_app, lambda *a: log(' '.join(str(x) for x in a)), delay_ms=20000)
 except Exception as e:
     log('notice %r' % e)
 root.mainloop()

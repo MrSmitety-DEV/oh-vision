@@ -2,6 +2,7 @@ name: Build OH Thai Tooltip
 
 on:
   push:
+    branches: [main]
     paths:
       - 'thai-tooltip/**'
       - '.github/workflows/build-thai-tooltip.yml'
@@ -37,7 +38,7 @@ jobs:
           --name "OH-Thai-Tooltip" --icon thai_tooltip.ico
           --add-data "oh_thai_db.json;." --add-data "oh_web.json;." --add-data "thai_tooltip.png;."
           --paths . --collect-all rapidocr --collect-all omegaconf --collect-all antlr4
-          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32
+          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32 --hidden-import oh_update --hidden-import oc_notice
           --exclude-module PyQt5 --exclude-module PyQt6 --exclude-module PySide6 --exclude-module matplotlib
           --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module paddle
           --exclude-module openvino --exclude-module tensorrt

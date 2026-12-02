@@ -4,6 +4,7 @@ name: Build OH Thai Tooltip Member
 # โหลดไปก็ใช้ไม่ได้ถ้าไม่มียศ Member เพราะตรวจยศฝั่งเซิร์ฟเวอร์ทุกครั้งที่เปิด
 on:
   push:
+    branches: [main]
     paths:
       - '.github/workflows/build-thai-tooltip-member.yml'
   workflow_dispatch:
@@ -32,7 +33,7 @@ jobs:
           --add-data "oh_thai_db.json;." --add-data "oh_web.json;." --add-data "thai_tooltip.png;."
           --add-data "member_edition.flag;."
           --paths . --collect-all rapidocr --collect-all omegaconf --collect-all antlr4
-          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32 --hidden-import member
+          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32 --hidden-import oh_update --hidden-import oc_notice --hidden-import member
           --exclude-module PyQt5 --exclude-module PyQt6 --exclude-module PySide6 --exclude-module matplotlib
           --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module paddle
           --exclude-module openvino --exclude-module tensorrt
