@@ -97,3 +97,26 @@ jobs:
           d = os.path.join(os.environ['APPDATA'], 'OHCompanion')
           for f in glob.glob(os.path.join(d, '*.log')) + glob.glob(os.path.join(os.environ['APPDATA'], 'MrSmitetyVision', '*.log')):
               print('LOG_BEGIN', f); print(open(f, encoding='utf-8', errors='replace').read()[-4000:].encode('ascii', 'backslashreplace').decode()); print('LOG_END')
+      - name: Build exe
+        working-directory: oh-companion
+        run: >
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name "OH-Companion" --icon oh_companion.ico --version-file version_info.txt
+          --add-data "oh_thai_db.json;." --add-data "oh_web.json;." --add-data "bo_data.json;." --add-data "hideic;hideic"
+          --add-data "oh_companion.png;." --add-data "oh_companion.ico;." --add-data "thai_tooltip.png;." --add-data "build_overlay.png;."
+          --add-data "vision_logo.png;." --add-data "vision.ico;." --add-data "boss_icon.png;." --add-data "echo_assets;echo_assets"
+          --paths . --collect-all rapidocr --collect-all omegaconf --collect-all antlr4
+          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32
+          --hidden-import oc_ctx --hidden-import mod_vision --hidden-import mod_thai --hidden-import mod_build --hidden-import echo_hud
+          --hidden-import engine --hidden-import detect --hidden-import bo_read --hidden-import bo_match
+          --exclude-module PyQt5 --exclude-module PyQt6 --exclude-module PySide6 --exclude-module matplotlib
+          --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module paddle
+          --exclude-module openvino --exclude-module tensorrt
+          "OH Companion.pyw"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OH-Companion-next
+          path: oh-companion/dist/OH-Companion.exe
+          retention-days: 14
+
