@@ -2,7 +2,7 @@
 """OH Build Overlay — เลือกบิ้วจาก MrSmitety Hub แล้วโชว์เป็นแถบโปร่งในหน้าใส่ของของ Once Human
 ชิ้นไหนใส่ตรงบิ้วแล้วจะสว่างขึ้น · ทำงานจากภาพหน้าจออย่างเดียว: ไม่อ่านหน่วยความจำเกม ไม่แก้ไฟล์เกม ไม่ส่งปุ่มเข้าเกม
 by MrSmitety Hub"""
-VERSION = '0.2.4'
+VERSION = '0.2.5'
 APP = 'OH Build Overlay'
 PORT = 47617
 GAME_EXE = 'once_human.exe'
@@ -861,6 +861,10 @@ def hotkey_thread(q):
 # ───────────── main ─────────────
 def main():
     try:
+        import oh_update; oh_update.early(log)            # โหมดสลับไฟล์หลังโหลดเวอร์ชันใหม่
+    except Exception:
+        log('update early', traceback.format_exc())
+    try:
         lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         lock.bind(('127.0.0.1', PORT)); lock.listen(1)
     except OSError:
@@ -1021,8 +1025,11 @@ def main():
 
     root.after(50, pump)
     try:                                   # แจ้งว่ามี OH Companion แล้ว (เลือกย้ายหรือไม่ก็ได้)
+        import oh_update                      # อัปเดตตัวเองจากเว็บ (หลักการเดียวกับ OH Companion)
+        oh_update.check(root, 'OH Build Overlay', VERSION, 'build-overlay.json', DATA, lambda: q.put(('quit', None)), log,
+                        icon=os.path.join(BASE, 'build_overlay.ico'))
         import oc_notice
-        oc_notice.check(root, 'OH Build Overlay', DATA, lambda: q.put(('quit', None)), log)
+        oc_notice.check(root, 'OH Build Overlay', DATA, lambda: q.put(('quit', None)), log, delay_ms=20000)
     except Exception:
         log('notice', traceback.format_exc())
     root.mainloop()

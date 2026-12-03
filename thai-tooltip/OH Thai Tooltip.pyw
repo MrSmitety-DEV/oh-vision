@@ -2,7 +2,7 @@
 """OH Thai Tooltip — ชี้ที่ไอเทมใน Once Human แล้วขึ้นคำแปลไทยข้างกล่องรายละเอียด
 ทำงานจากภาพหน้าจออย่างเดียว: ไม่อ่านหน่วยความจำเกม ไม่แก้ไฟล์เกม ไม่ส่งปุ่มเข้าเกม
 by MrSmitety Hub"""
-VERSION = '0.8.2'
+VERSION = '0.8.3'
 APP = 'OH Thai Tooltip'
 PORT = 47616
 GAME_EXE = 'once_human.exe'
@@ -1033,6 +1033,11 @@ def make_icon(sz=64):
 
 # ───────────── main ─────────────
 def main():
+    if not MEMBER_ED:
+        try:
+            import oh_update; oh_update.early(log)        # โหมดสลับไฟล์หลังโหลดเวอร์ชันใหม่
+        except Exception:
+            log('update early', traceback.format_exc())
     try:
         lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         lock.bind(('127.0.0.1', PORT)); lock.listen(1)
@@ -1177,8 +1182,10 @@ def main():
     root.after(40, pump)
     if not MEMBER_ED:                      # แจ้งว่ามี OH Companion แล้ว (เลือกย้ายหรือไม่ก็ได้)
         try:
+            import oh_update                  # อัปเดตตัวเองจากเว็บ (หลักการเดียวกับ OH Companion)
+            oh_update.check(root, 'OH Thai Tooltip', VERSION, 'thai-tooltip.json', DATA, lambda: q.put(('quit', None)), log)
             import oc_notice
-            oc_notice.check(root, 'OH Thai Tooltip', DATA, lambda: q.put(('quit', None)), log)
+            oc_notice.check(root, 'OH Thai Tooltip', DATA, lambda: q.put(('quit', None)), log, delay_ms=20000)
         except Exception:
             log('notice', traceback.format_exc())
     root.mainloop()

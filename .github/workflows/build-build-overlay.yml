@@ -4,6 +4,7 @@ name: Build OH Build Overlay
 # เพราะลิงก์ releases/latest ของ repo นี้ใช้กับ OH Thai Tooltip
 on:
   push:
+    branches: [main]
     paths:
       - 'build-overlay/**'
       - '.github/workflows/build-build-overlay.yml'
@@ -40,7 +41,7 @@ jobs:
           --add-data "bo_data.json;." --add-data "build_overlay.png;." --add-data "build_overlay.ico;."
           --add-data "hideic;hideic"
           --paths . --collect-all rapidocr --collect-all omegaconf --collect-all antlr4
-          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32
+          --hidden-import PIL._tkinter_finder --hidden-import pystray._win32 --hidden-import oh_update --hidden-import oc_notice
           --hidden-import bo_read --hidden-import bo_match --hidden-import detect
           --exclude-module PyQt5 --exclude-module PyQt6 --exclude-module PySide6 --exclude-module matplotlib
           --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module paddle
