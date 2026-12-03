@@ -37,7 +37,7 @@ def crash(exc_type, exc, tb):
     os._exit(1)
 sys.excepthook = crash
 
-VERSION = '1.3.0'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
+VERSION = '1.3.1'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
 APP = 'MrSmitetyVision'
 PORT = 47615
 SB_URL = 'https://ejletwoddaqdnjjqjwun.supabase.co'
@@ -298,7 +298,7 @@ if WIN:
         try:
             while True:
                 k = HKQ.get_nowait()
-                if k == HK_HIDE: toggle_hide()
+                if k == HK_HIDE: toggle_hide('hotkey')
                 elif k == HK_LOCK: toggle_lock()
         except queue.Empty: pass
         root.after(50, poll_hotkeys)
@@ -312,11 +312,42 @@ else:
     def beep(): root.bell()
 
 HIDDEN = False
-def toggle_hide():
+def toggle_hide(src='menu'):
     global HIDDEN
     HIDDEN = not HIDDEN
+    log('ซ่อน=%s (สั่งจาก %s)' % (HIDDEN, src))
+    if HIDDEN and src == 'hotkey':
+        try: TRAY and TRAY.notify('กด Ctrl+Alt+V อีกครั้งเพื่อแสดง', 'ซ่อนตัวจับเวลาแล้ว')
+        except Exception: pass
     root.withdraw() if HIDDEN else (root.deiconify(), root.attributes('-topmost', True), set_clickthrough(CFG['locked']))
     if BW.win: BW.win.withdraw() if HIDDEN else (BW.win.deiconify(), BW.win.attributes('-topmost', True), set_clickthrough(CFG['locked'], BW.win))
+
+SHOULD_SHOW = lambda: not HIDDEN
+
+# กันหน้าต่างหาย: เกมแบบเต็มจอ/ไร้ขอบมักดันหน้าต่างอื่นลงไปข้างหลัง หรือ Windows ซ่อนหน้าต่างไปเอง
+# ทุก 2 วิ ถ้าควรโชว์อยู่ → ดันกลับขึ้นบนสุด (ไม่แย่งโฟกัส) และถ้าโดนซ่อนไปโดยไม่ได้สั่ง ให้โชว์กลับ + จดลง log
+if WIN:
+    _SWP = user32.SetWindowPos
+    _SWP.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    _lost = [0]
+    def keep_on_top():
+        try:
+            if SHOULD_SHOW():
+                h = hwnd()
+                if not user32.IsWindowVisible(h):
+                    _lost[0] += 1
+                    log('หน้าต่างถูกซ่อนโดยไม่ได้สั่ง (ครั้งที่ %d) -> แสดงกลับ' % _lost[0])
+                    root.deiconify(); set_clickthrough(CFG['locked']); _last['sig'] = None
+                    try: ECHO.sig = None
+                    except Exception: pass
+                _SWP(h, wintypes.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)    # HWND_TOPMOST · NOSIZE|NOMOVE|NOACTIVATE
+                if BW.win and BW.win.winfo_ismapped():
+                    _SWP(hwnd(BW.win), wintypes.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+        except Exception as e:
+            log('keep_on_top: %r' % e)
+        root.after(2000, keep_on_top)
+else:
+    def keep_on_top(): pass
 
 HINT = ['', 0]
 def toggle_lock():
@@ -695,7 +726,7 @@ log('halo=%s quality=%s' % (bool(HALO and ECHO.win), CFG.get('quality')))
 # โชว์ทันทีด้วยค่าที่จำไว้ แล้วซิงก์เวลา/โหลดรอบในเบื้องหลัง (ได้ผลภายในไม่กี่วินาที)
 SYNC_NOTE = 'กำลังซิงก์…'; resync(); _note_until[0] = time.time() + 8
 log('window at %s,%s size %s pil=%s' % (CFG['x'], CFG['y'], CFG['size'], HAS_PIL))
-poll_hotkeys(); poll_calls(); loop();
+poll_hotkeys(); poll_calls(); loop(); root.after(3000, keep_on_top);
 if HAS_PIL: start_tray()
 if HAS_PIL and CFG.get('build_id'): build_card_open(CFG['build_id'])
 root.after(SYNC_FAST, periodic_sync)
