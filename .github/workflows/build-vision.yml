@@ -39,7 +39,7 @@ jobs:
           --name "OH-Vision-Time-Tracker" --icon vision.ico --add-data "vision.ico;." --add-data "boss_icon.png;." --add-data "echo_assets;echo_assets"
           --paths . --hidden-import oc_notice --hidden-import oh_update --hidden-import echo_hud
           --hidden-import PIL._tkinter_finder --hidden-import pystray._win32
-          --exclude-module numpy --exclude-module PIL.ImageQt --exclude-module PyQt5 --exclude-module PyQt6
+          --exclude-module numpy --exclude-module PIL.ImageQt --exclude-module PIL._avif --exclude-module PIL.AvifImagePlugin --exclude-module PyQt5 --exclude-module PyQt6
           --exclude-module PySide6 --exclude-module matplotlib --exclude-module scipy --exclude-module pandas
           "OH-Vision Time Tracker.pyw"
 
