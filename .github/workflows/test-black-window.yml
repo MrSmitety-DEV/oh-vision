@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [release, patched]
+        mode: [release, patched, forced]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,6 +29,7 @@ jobs:
             Invoke-WebRequest "https://github.com/MrSmitety-DEV/oh-vision/releases/download/oh-companion-v1.1.2/OH-Companion.exe" -OutFile "$env:RUNNER_TEMP\OH-Companion.exe"
             $p = Start-Process "$env:RUNNER_TEMP\OH-Companion.exe" -PassThru
           } else {
+            if ("${{ matrix.mode }}" -eq "forced") { $env:ECHO_FAIL_ULW = "1" }
             $p = Start-Process python -ArgumentList '"OH Companion.pyw"' -PassThru
           }
           Start-Sleep -Seconds 25

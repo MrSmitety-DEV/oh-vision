@@ -257,6 +257,8 @@ class LayeredWindow:
     def show(self, img, x, y, alpha=1.0, hwnd=None):
         c, w = self.c, self.w
         if hwnd and hwnd != self.hwnd: self.set_hwnd(hwnd)
+        if os.environ.get('ECHO_FAIL_ULW'):           # ใช้ทดสอบบน CI เท่านั้น: จำลองเครื่องที่วาดแบบโปร่งใสไม่ได้
+            self.err = 'จำลองความผิดพลาด (ECHO_FAIL_ULW)'; return False
         if not self.u.IsWindow(self.hwnd):
             self.err = 'hwnd %r ไม่มีอยู่แล้ว' % self.hwnd; return False
         W, H = img.size; self._ensure(W, H)
