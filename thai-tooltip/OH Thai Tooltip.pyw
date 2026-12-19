@@ -2,7 +2,7 @@
 """OH Thai Tooltip — ชี้ที่ไอเทมใน Once Human แล้วขึ้นคำแปลไทยข้างกล่องรายละเอียด
 ทำงานจากภาพหน้าจออย่างเดียว: ไม่อ่านหน่วยความจำเกม ไม่แก้ไฟล์เกม ไม่ส่งปุ่มเข้าเกม
 by MrSmitety Hub"""
-VERSION = '0.8.4'
+VERSION = '0.8.5'
 APP = 'OH Thai Tooltip'
 PORT = 47616
 GAME_EXE = 'once_human.exe'
@@ -1124,6 +1124,7 @@ def main():
             pystray.MenuItem('ทำงานกับทุกหน้าต่าง (ทดสอบ)', flip('any_window', 'ทำงานกับทุกหน้าต่าง', 'ทำงานเฉพาะในเกม'), checked=chk('any_window')),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem('บันทึกภาพดีบัก (ส่งให้แอดมินถ้าแปลไม่ขึ้น)', dbg),
+            pystray.MenuItem('แจ้งปัญหา (แนบ log)', lambda icon, item: q.put(('report', None))),
             pystray.MenuItem('เปิดโฟลเดอร์ข้อมูล', opendir),
             pystray.MenuItem('ออก', quit_),
         )
@@ -1165,6 +1166,12 @@ def main():
                     toast('OH Thai Tooltip พร้อมใช้งาน\nเอาเมาส์ชี้ที่ปืน เกราะ ม็อด หรืออาหารในเกม\nเปิด/ปิด: Ctrl+Alt+T', 5000)
                 elif k == 'fatal':
                     toast(v, 15000)
+                elif k == 'report':
+                    try:
+                        import oh_report
+                        oh_report.open_dialog(root, APP, VERSION, lambda: {k_: SET.get(k_) for k_ in ('enabled', 'mt', 'show_en', 'any_window')}, os.path.join(BASE, 'thai_tooltip.ico'), '', log)
+                    except Exception:
+                        log('report', traceback.format_exc())
                 elif k == 'quit':
                     try:
                         json.dump(MT_CACHE, open(MT_PATH, 'w', encoding='utf-8'), ensure_ascii=False)

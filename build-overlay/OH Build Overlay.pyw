@@ -2,7 +2,7 @@
 """OH Build Overlay — เลือกบิ้วจาก MrSmitety Hub แล้วโชว์เป็นแถบโปร่งในหน้าใส่ของของ Once Human
 ชิ้นไหนใส่ตรงบิ้วแล้วจะสว่างขึ้น · ทำงานจากภาพหน้าจออย่างเดียว: ไม่อ่านหน่วยความจำเกม ไม่แก้ไฟล์เกม ไม่ส่งปุ่มเข้าเกม
 by MrSmitety Hub"""
-VERSION = '0.2.6'
+VERSION = '0.2.7'
 APP = 'OH Build Overlay'
 PORT = 47617
 GAME_EXE = 'once_human.exe'
@@ -942,6 +942,7 @@ def main():
             pystray.MenuItem('ทำงานกับทุกหน้าต่าง (ทดสอบ)', flip('any_window', 'ทำงานกับทุกหน้าต่าง', 'ทำงานเฉพาะในเกม'), checked=chk('any_window')),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem('เปิดเว็บ MrSmitety Hub', lambda i, it: webbrowser.open(HUB + '/#oh-builds')),
+            pystray.MenuItem('แจ้งปัญหา (แนบ log)', lambda i, it: q.put(('report', None))),
             pystray.MenuItem('เปิดโฟลเดอร์ข้อมูล', lambda i, it: os.startfile(DATA) if IS_WIN else None),
             pystray.MenuItem('ออก', lambda i, it: q.put(('quit', None))),
         )
@@ -1005,6 +1006,12 @@ def main():
                     toast('แสดงแถบบิ้วแล้ว' if SET['enabled'] else 'ซ่อนแถบบิ้วแล้ว (Ctrl+Alt+B เพื่อแสดง)')
                     if tray:
                         tray.update_menu()
+                elif k == 'report':
+                    try:
+                        import oh_report
+                        oh_report.open_dialog(root, APP, VERSION, lambda: {k_: SET.get(k_) for k_ in ('enabled', 'craft', 'always', 'any_window')}, os.path.join(BASE, 'build_overlay.ico'), '', log)
+                    except Exception:
+                        log('report', traceback.format_exc())
                 elif k == 'toast':
                     toast(v)
                 elif k == 'ready':

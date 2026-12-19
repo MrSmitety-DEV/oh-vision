@@ -37,7 +37,7 @@ def crash(exc_type, exc, tb):
     os._exit(1)
 sys.excepthook = crash
 
-VERSION = '1.3.3'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
+VERSION = '1.3.4'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
 APP = 'MrSmitetyVision'
 PORT = 47615
 SB_URL = 'https://ejletwoddaqdnjjqjwun.supabase.co'
@@ -450,7 +450,7 @@ def echo_init():
         if HALO: ECHO.win = echo_hud.LayeredWindow(hwnd())
     except Exception as e:
         log('Halo ใช้ไม่ได้: %r' % e); halo_fallback('init %r' % e)
-HALO_FAIL = [0]
+HALO_FAIL = [0]; HALO_WHY = ['']
 def halo_fallback(reason=''):
     """Halo วาดไม่ได้บนเครื่องนี้ → ใช้การ์ดแบบเดิม (กันจอดำ) · ถอด WS_EX_LAYERED ก่อน ไม่งั้น Tk ตั้งความโปร่งใสไม่ได้"""
     global HALO
@@ -464,8 +464,14 @@ def halo_fallback(reason=''):
     except Exception as e: log('fallback attrs: %r' % e)
     try: _last['sig'] = None; apply_size(); set_clickthrough(CFG['locked'])
     except Exception as e: log('fallback size: %r' % e)
+    try: TRAY and TRAY.notify('วาดแบบ Halo ไม่ได้ในเครื่องนี้ เปลี่ยนเป็นการ์ดแบบเดิมให้แล้ว · คลิกขวาไอคอนในถาด → แจ้งปัญหา เพื่อส่ง log', 'OH-Vision Time Tracker')
+    except Exception: pass
+def diag():
+    return {'halo': HALO, 'halo_fail': HALO_FAIL[0], 'quality': CFG.get('quality'), 'size': CFG.get('size'), 'alpha': CFG.get('alpha'),
+            'locked': CFG.get('locked'), 'pos': [CFG.get('x'), CFG.get('y')], 'hidden': HIDDEN,
+            'layered_ok': bool(ECHO.win and ECHO.win.ok_once), 'last_err': HALO_WHY[0]}
 def halo_failed(why):
-    HALO_FAIL[0] += 1; log('Halo ผิดพลาดครั้งที่ %d: %s' % (HALO_FAIL[0], why))
+    HALO_FAIL[0] += 1; HALO_WHY[0] = str(why)[:300]; log('Halo ผิดพลาดครั้งที่ %d: %s' % (HALO_FAIL[0], why))
     if HALO_FAIL[0] >= 3: halo_fallback(why)
 def halo_show(im):
     if ECHO.win.show(im, root.winfo_x(), root.winfo_y(), float(CFG['alpha']), hwnd()): HALO_FAIL[0] = 0
@@ -528,6 +534,12 @@ def poll_calls():
     except _q.Empty: pass
     root.after(60, poll_calls)
 TRAY = None
+def open_report(preset=''):
+    try:
+        import oh_report
+        oh_report.open_dialog(root, 'OH-Vision Time Tracker', VERSION, diag, os.path.join(RES, 'vision.ico'), preset, log)
+    except Exception as e:
+        log('report %r' % e); import webbrowser; webbrowser.open('https://hub.mrsmitety.com/#oh-addons')
 def start_tray():
     global TRAY
     try:
@@ -557,6 +569,7 @@ def start_tray():
         Item('ย้ายกลับมุมซ้ายบน', q(lambda: (show_only(), CFG.update(x=40, y=40), save_cfg(), apply_size()))),
         Item('ซิงก์เวลา + โหลดรอบใหม่', q(resync)),
         Menu.SEPARATOR,
+        Item('แจ้งปัญหา (แนบ log)', q(open_report)),
         Item('ปิดโปรแกรม', q(quit_app)))
     TRAY = pystray.Icon('OH-Vision', img, 'OH-Vision Time Tracker v' + VERSION, menu)
     TRAY.run_detached()

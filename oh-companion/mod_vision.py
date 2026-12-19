@@ -38,7 +38,7 @@ def crash(exc_type, exc, tb):
     except Exception: pass
     os._exit(1)
 
-VERSION = '1.3.2'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
+VERSION = '1.3.3'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
 APP = 'MrSmitetyVision'
 PORT = 47615
 SB_URL = 'https://ejletwoddaqdnjjqjwun.supabase.co'
@@ -442,7 +442,7 @@ def echo_init():
         ECHO.alerts = echo_hud.Alerts(ECHO.snd)
     except Exception as e:
         log('Halo ใช้ไม่ได้: %r' % e); halo_fallback('init %r' % e)
-HALO_FAIL = [0]
+HALO_FAIL = [0]; HALO_WHY = ['']
 def halo_fallback(reason=''):
     """Halo วาดไม่ได้บนเครื่องนี้ → ใช้การ์ดแบบเดิม (กันจอดำ) · ถอด WS_EX_LAYERED ก่อน ไม่งั้น Tk ตั้งความโปร่งใสไม่ได้"""
     global HALO
@@ -456,8 +456,15 @@ def halo_fallback(reason=''):
     except Exception as e: log('fallback attrs: %r' % e)
     try: _last['sig'] = None; apply_size(); set_clickthrough(CFG['locked'])
     except Exception as e: log('fallback size: %r' % e)
+    try: _ctx.HOST.suggest_report('Vision Timer วาดแบบ Halo ไม่ได้ในเครื่องนี้ (เปลี่ยนเป็นการ์ดแบบเดิมให้แล้ว)')
+    except Exception: pass
+def diag():
+    """ข้อมูลสำหรับแนบในรายงานปัญหา"""
+    return {'halo': HALO, 'halo_fail': HALO_FAIL[0], 'quality': CFG.get('quality'), 'size': CFG.get('size'), 'alpha': CFG.get('alpha'),
+            'locked': CFG.get('locked'), 'pos': [CFG.get('x'), CFG.get('y')], 'hidden': HIDDEN, 'enabled': ENABLED[0],
+            'layered_ok': bool(ECHO.win and ECHO.win.ok_once), 'last_err': HALO_WHY[0]}
 def halo_failed(why):
-    HALO_FAIL[0] += 1; log('Halo ผิดพลาดครั้งที่ %d: %s' % (HALO_FAIL[0], why))
+    HALO_FAIL[0] += 1; HALO_WHY[0] = str(why)[:300]; log('Halo ผิดพลาดครั้งที่ %d: %s' % (HALO_FAIL[0], why))
     if HALO_FAIL[0] >= 3: halo_fallback(why)
 def halo_show(im):
     if ECHO.win.show(im, root.winfo_x(), root.winfo_y(), float(CFG['alpha']), hwnd()): HALO_FAIL[0] = 0

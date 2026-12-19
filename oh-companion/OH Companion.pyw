@@ -5,7 +5,7 @@
   • Build Overlay  เช็คของที่ใส่ในหน้า Gear เทียบกับบิ้วจากเว็บ (ทำงานเฉพาะตอนเกมอยู่หน้าจอ)
 ทุกโมดูลอ่านจากภาพหน้าจออย่างเดียว: ไม่อ่านหน่วยความจำเกม ไม่แก้ไฟล์เกม ไม่ส่งปุ่มเข้าเกม
 สร้างโดย MrSmitety · hub.mrsmitety.com"""
-VERSION = '1.1.3'
+VERSION = '1.1.4'
 APP = 'OH Companion'
 PORT = 47618
 HUB = 'https://hub.mrsmitety.com'
@@ -184,6 +184,51 @@ class Host:
     def refresh(self):
         self.q.put(('refresh', None))
 
+    def report(self, preset=''):
+        """เปิดหน้าต่างแจ้งปัญหา (แนบ log) · เรียกได้จากทุกเธรด"""
+        self.q.put(('call', lambda: self._report(preset)))
+
+    def suggest_report(self, why):
+        """เจอปัญหาที่น่าจะต้องแจ้ง → ชวนให้ส่งรายงาน (ครั้งเดียวต่อเรื่องต่อการเปิดโปรแกรม ไม่ส่งเอง)"""
+        self.q.put(('call', lambda: self._suggest(why)))
+
+    def _report(self, preset=''):
+        try:
+            import oh_report
+            oh_report.open_dialog(self.root, APP, VERSION, self.diag, os.path.join(BASE, 'oh_companion.ico'), preset, log)
+        except Exception:
+            log('report', traceback.format_exc()); webbrowser.open(HUB + '/#oh-addons')
+
+    def diag(self):
+        d = {'ส่วนที่เปิด': {k: bool(v) for k, v in SET.get('mods', {}).items()},
+             'ส่วนที่เปิดไม่สำเร็จ': dict(self.err) or '-'}
+        try:
+            import mod_vision as V
+            d['Vision'] = V.diag()
+        except Exception:
+            pass
+        return d
+
+    def _suggest(self, why):
+        seen = self.__dict__.setdefault('_suggested', set())
+        if why in seen:
+            return
+        seen.add(why); log('suggest report:', why)
+        w = tk.Toplevel(self.root); w.overrideredirect(True); w.attributes('-topmost', True)
+        w.configure(bg=BG, highlightthickness=1, highlightbackground=BAD)
+        tk.Label(w, text='OH Companion เจอปัญหา', bg=BG, fg=FG, font=(FONT, -15, 'bold')).pack(anchor='w', padx=16, pady=(12, 0))
+        tk.Label(w, text=why + '\nส่งรายงานพร้อม log ให้ MrSmitety ช่วยดูไหม? (ดูได้ก่อนว่าส่งอะไร)', bg=BG, fg=DIM,
+                 font=(FONT, -13), justify='left', wraplength=380).pack(anchor='w', padx=16, pady=(4, 10))
+        bf = tk.Frame(w, bg=BG); bf.pack(fill='x', padx=16, pady=(0, 12))
+        def go():
+            w.destroy(); self._report('เจอปัญหา: ' + why + '\n\n')
+        for t, fn, pri in (('แจ้งปัญหา', go, True), ('ไม่เป็นไร', w.destroy, False)):
+            b = tk.Label(bf, text=t, bg=TEAL if pri else CARD, fg='#0b1416' if pri else FG, font=(FONT, -13, 'bold'), padx=14, pady=5, cursor='hand2')
+            b.bind('<Button-1>', lambda e, fn=fn: fn()); b.pack(side='left', padx=(0, 6))
+        w.update_idletasks()
+        w.geometry(f'+{self.root.winfo_screenwidth() - w.winfo_reqwidth() - 24}+{24 + 90}')
+        w.after(60000, lambda: w.winfo_exists() and w.destroy())
+
     def show_home(self):
         self.q.put(('call', self._show_home))
 
@@ -283,8 +328,9 @@ class Host:
             log('started', key)
         except Exception:
             log('start', key, traceback.format_exc())
-            self.err[key] = 'เปิดไม่สำเร็จ · ดูรายละเอียดใน log (หน้าเกี่ยวกับ → เปิดโฟลเดอร์ข้อมูล)'
+            self.err[key] = 'เปิดไม่สำเร็จ · กด "แจ้งปัญหา" ในหน้าเกี่ยวกับเพื่อส่ง log ให้ MrSmitety'
             SET['mods'][key] = False; save_set()
+            self.suggest_report(f'{m["name"]} เปิดไม่สำเร็จ')
 
     def _refresh(self):
         for k, c in self.ctl.items():          # ซิงก์กับปุ่มลัดของแต่ละโมดูล
@@ -377,6 +423,7 @@ class Host:
                         log('menu', k, traceback.format_exc())
                 it.append(I(m['name'] + ('  (ปิด)' if not SET['mods'].get(k) else ''), M(*sub)))
             it += [M.SEPARATOR,
+                   I('แจ้งปัญหา (แนบ log)', run(self._report)),
                    I('เปิดเว็บ MrSmitety Hub', lambda i, t: webbrowser.open(HUB + '/#oh-addons')),
                    I('ออกจาก OH Companion', run(self._quit))]
             return it
@@ -1065,7 +1112,7 @@ class Home:
         tk.Label(d, text=txt, bg=BG, fg=DIM, font=(FONT, -self.z(13)), justify='center').pack(padx=24)
         bf = tk.Frame(d, bg=BG); bf.pack(pady=16)
         for t, fn in (('เปิดเว็บ hub', lambda: webbrowser.open(HUB)),
-                      ('แจ้งปัญหา / สอบถาม', lambda: webbrowser.open(HUB + '/#oh-addons')),
+                      ('แจ้งปัญหา / สอบถาม', lambda: self.host.report()),
                       ('เปิดโฟลเดอร์ข้อมูล', lambda: os.startfile(DATA) if IS_WIN else None)):
             tk.Button(bf, text=t, command=fn, bg=CARD, fg=FG, relief='flat', font=(FONT, -self.z(12)), padx=10,
                       cursor='hand2', activebackground=LINE, activeforeground=FG).pack(side='left', padx=4)
@@ -1297,6 +1344,9 @@ def main():
     root = tk.Tk(); root.withdraw()
     root.report_callback_exception = lambda et, ev, tb: log('callback', ''.join(traceback.format_exception(et, ev, tb)))
     host = Host(root)
+    if os.environ.get('OC_UITEST_REPORT'):           # ใช้ตอนทดสอบบน CI เท่านั้น: ชวนแจ้งปัญหา แล้วเปิดหน้าต่างแจ้งปัญหา
+        root.after(9000, lambda: host.suggest_report('ทดสอบระบบแจ้งปัญหา'))
+        root.after(14000, lambda: host.report())
     oc_ctx.MASTER = root; oc_ctx.HOST = host
 
     def listen():
