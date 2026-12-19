@@ -203,16 +203,39 @@ class EchoRenderer:
 
 # ─────────────────────────── หน้าต่างโปร่งใสแบบ per-pixel (Windows)
 class LayeredWindow:
-    """วาดภาพ RGBA ลงหน้าต่างด้วย UpdateLayeredWindow (ขอบเนียน แสงเรืองโปร่งจริง) · ใช้ได้เฉพาะ Windows"""
+    """วาดภาพ RGBA ลงหน้าต่างด้วย UpdateLayeredWindow (ขอบเนียน แสงเรืองโปร่งจริง) · ใช้ได้เฉพาะ Windows
+    ใช้ WinDLL ของตัวเอง + กำหนดชนิดอาร์กิวเมนต์ครบ (กันแฮนเดิล 64 บิตเพี้ยน) และตรวจผลทุกครั้ง:
+    show() คืน False ถ้าวาดไม่สำเร็จ (เหตุผลอยู่ใน self.err) ให้ฝั่งเรียกถอยไปใช้การ์ดแบบเดิมแทนจอดำ"""
     def __init__(self, hwnd):
         import ctypes
-        from ctypes import wintypes
-        self.c, self.w = ctypes, wintypes
-        self.u, self.g = ctypes.windll.user32, ctypes.windll.gdi32
-        self.hwnd = hwnd; self.size = None; self.bits = None; self.hbmp = None
-        self.hdc_screen = self.u.GetDC(None); self.hdc = self.g.CreateCompatibleDC(self.hdc_screen)
+        from ctypes import wintypes as W
+        self.c, self.w = ctypes, W
+        u = self.u = ctypes.WinDLL('user32', use_last_error=True)
+        g = self.g = ctypes.WinDLL('gdi32', use_last_error=True)
+        u.GetDC.argtypes = [W.HWND]; u.GetDC.restype = W.HDC
+        g.CreateCompatibleDC.argtypes = [W.HDC]; g.CreateCompatibleDC.restype = W.HDC
+        g.CreateDIBSection.argtypes = [W.HDC, ctypes.c_void_p, W.UINT, ctypes.POINTER(ctypes.c_void_p), W.HANDLE, W.DWORD]
+        g.CreateDIBSection.restype = W.HBITMAP
+        g.SelectObject.argtypes = [W.HDC, W.HGDIOBJ]; g.SelectObject.restype = W.HGDIOBJ
+        g.DeleteObject.argtypes = [W.HGDIOBJ]; g.DeleteObject.restype = W.BOOL
+        u.GetWindowLongW.argtypes = [W.HWND, ctypes.c_int]; u.GetWindowLongW.restype = W.LONG
+        u.SetWindowLongW.argtypes = [W.HWND, ctypes.c_int, W.LONG]; u.SetWindowLongW.restype = W.LONG
+        u.IsWindow.argtypes = [W.HWND]; u.IsWindow.restype = W.BOOL
+        u.UpdateLayeredWindow.argtypes = [W.HWND, W.HDC, ctypes.c_void_p, ctypes.c_void_p, W.HDC, ctypes.c_void_p,
+                                          W.DWORD, ctypes.c_void_p, W.DWORD]
+        u.UpdateLayeredWindow.restype = W.BOOL
+        self.size = None; self.bits = None; self.hbmp = None; self.err = ''; self.ok_once = False
+        self.hdc_screen = u.GetDC(None); self.hdc = g.CreateCompatibleDC(self.hdc_screen)
+        if not self.hdc_screen or not self.hdc:
+            raise OSError('GetDC/CreateCompatibleDC ล้มเหลว (err %d)' % ctypes.get_last_error())
+        self.hwnd = None; self.set_hwnd(hwnd)
+
+    def set_hwnd(self, hwnd):
+        """Tk อาจสร้างกรอบหน้าต่างใหม่เอง (แฮนเดิลเปลี่ยน) → ตามไปใช้ตัวใหม่ และใส่ WS_EX_LAYERED ให้ทุกครั้ง"""
         GWL_EXSTYLE, WS_EX_LAYERED = -20, 0x80000
-        self.u.SetWindowLongW(hwnd, GWL_EXSTYLE, self.u.GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED)
+        self.hwnd = hwnd
+        st = self.u.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        if not st & WS_EX_LAYERED: self.u.SetWindowLongW(hwnd, GWL_EXSTYLE, st | WS_EX_LAYERED)
 
     def _ensure(self, w, h):
         if self.size == (w, h): return
@@ -223,16 +246,19 @@ class LayeredWindow:
                         ('biXPelsPerMeter', c.c_int32), ('biYPelsPerMeter', c.c_int32), ('biClrUsed', c.c_uint32), ('biClrImportant', c.c_uint32)]
         bih = BIH(c.sizeof(BIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
         bits = c.c_void_p()
-        self.g.CreateDIBSection.restype = c.c_void_p
         hb = self.g.CreateDIBSection(self.hdc, c.byref(bih), 0, c.byref(bits), None, 0)
-        if self.hbmp:
-            self.g.SelectObject(self.hdc, c.c_void_p(hb)); self.g.DeleteObject(c.c_void_p(self.hbmp))
-        else:
-            self.g.SelectObject(self.hdc, c.c_void_p(hb))
+        if not hb or not bits.value:
+            raise OSError('CreateDIBSection %dx%d ล้มเหลว (err %d)' % (w, h, c.get_last_error()))
+        old = self.hbmp
+        self.g.SelectObject(self.hdc, hb)
+        if old: self.g.DeleteObject(old)
         self.hbmp, self.bits, self.size = hb, bits, (w, h)
 
-    def show(self, img, x, y, alpha=1.0):
+    def show(self, img, x, y, alpha=1.0, hwnd=None):
         c, w = self.c, self.w
+        if hwnd and hwnd != self.hwnd: self.set_hwnd(hwnd)
+        if not self.u.IsWindow(self.hwnd):
+            self.err = 'hwnd %r ไม่มีอยู่แล้ว' % self.hwnd; return False
         W, H = img.size; self._ensure(W, H)
         r, g, b, a = img.split()
         r, g, b = (ImageChops.multiply(ch, a) for ch in (r, g, b))          # premultiplied alpha
@@ -241,7 +267,21 @@ class LayeredWindow:
         class BLEND(c.Structure): _fields_ = [('op', c.c_ubyte), ('flags', c.c_ubyte), ('alpha', c.c_ubyte), ('fmt', c.c_ubyte)]
         bl = BLEND(0, 0, max(0, min(255, int(255 * alpha))), 1)
         pt, sz, src = w.POINT(int(x), int(y)), w.SIZE(W, H), w.POINT(0, 0)
-        self.u.UpdateLayeredWindow(self.hwnd, self.hdc_screen, c.byref(pt), c.byref(sz), self.hdc, c.byref(src), 0, c.byref(bl), 2)
+        ok = self.u.UpdateLayeredWindow(self.hwnd, self.hdc_screen, c.byref(pt), c.byref(sz), self.hdc, c.byref(src), 0, c.byref(bl), 2)
+        if not ok:
+            self.err = 'UpdateLayeredWindow ล้มเหลว (err %d) hwnd=%r size=%dx%d' % (c.get_last_error(), self.hwnd, W, H); return False
+        self.ok_once = True; self.err = ''
+        return True
+
+    @staticmethod
+    def unlayer(hwnd):
+        """ถอด WS_EX_LAYERED (หลังใช้ UpdateLayeredWindow แล้ว Tk ตั้ง -alpha/-transparentcolor ไม่ได้ ต้องถอดก่อน)"""
+        import ctypes
+        from ctypes import wintypes as W
+        u = ctypes.WinDLL('user32')
+        u.GetWindowLongW.argtypes = [W.HWND, ctypes.c_int]; u.GetWindowLongW.restype = W.LONG
+        u.SetWindowLongW.argtypes = [W.HWND, ctypes.c_int, W.LONG]; u.SetWindowLongW.restype = W.LONG
+        st = u.GetWindowLongW(hwnd, -20); u.SetWindowLongW(hwnd, -20, st & ~0x80000)
 
 
 # ─────────────────────────── เสียง (สังเคราะห์เอง ไม่ต้องมีไฟล์เสียง)

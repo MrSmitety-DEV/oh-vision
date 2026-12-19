@@ -441,12 +441,27 @@ def echo_init():
         ECHO.snd = echo_hud.Sound(APP); ECHO.snd.set_volume(CFG['vol'], CFG['muted'])
         ECHO.alerts = echo_hud.Alerts(ECHO.snd)
     except Exception as e:
-        log('Halo ใช้ไม่ได้ -> กลับไปใช้การ์ดเดิม: %r' % e); halo_fallback()
-def halo_fallback():
+        log('Halo ใช้ไม่ได้: %r' % e); halo_fallback('init %r' % e)
+HALO_FAIL = [0]
+def halo_fallback(reason=''):
+    """Halo วาดไม่ได้บนเครื่องนี้ → ใช้การ์ดแบบเดิม (กันจอดำ) · ถอด WS_EX_LAYERED ก่อน ไม่งั้น Tk ตั้งความโปร่งใสไม่ได้"""
     global HALO
+    if not HALO: return
+    log('Halo -> การ์ดเดิม: %s' % reason)
     HALO = False; ECHO.win = None
+    try:
+        if WIN: echo_hud.LayeredWindow.unlayer(hwnd())
+    except Exception as e: log('unlayer: %r' % e)
     try: root.attributes('-alpha', float(CFG['alpha'])); root.configure(bg=KEY); root.attributes('-transparentcolor', KEY); cv.configure(bg=KEY)
-    except Exception: pass
+    except Exception as e: log('fallback attrs: %r' % e)
+    try: _last['sig'] = None; apply_size(); set_clickthrough(CFG['locked'])
+    except Exception as e: log('fallback size: %r' % e)
+def halo_failed(why):
+    HALO_FAIL[0] += 1; log('Halo ผิดพลาดครั้งที่ %d: %s' % (HALO_FAIL[0], why))
+    if HALO_FAIL[0] >= 3: halo_fallback(why)
+def halo_show(im):
+    if ECHO.win.show(im, root.winfo_x(), root.winfo_y(), float(CFG['alpha']), hwnd()): HALO_FAIL[0] = 0
+    else: halo_failed(ECHO.win.err)
 def draw_halo(force=False):
     S = CFG['settings']; t = now(); vis, left, frac = phase(t); L = float(S['len']) * 60
     q = CFG.get('quality', 'max'); fx = q == 'max'
@@ -456,7 +471,7 @@ def draw_halo(force=False):
     if ECHO.win is None:
         try: ECHO.win = echo_hud.LayeredWindow(hwnd()); set_clickthrough(CFG['locked'])
         except Exception as e:
-            log('layered window: %r' % e); halo_fallback(); return
+            log('layered window: %r' % e); halo_fallback('layered %r' % e); return
     if S.get('on') == '0': label, tm, vs = 'ตัวจับเวลาปิดอยู่', '--:--', {'ph': 'rest', 'br': 0.0, 'mix': 0.0, 'cycles': None}
     else: label, tm = ('%s · เหลือ' if vis else '%s · เกิดใน') % S['name'], fmt(left)
     sub = HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else '')
@@ -466,12 +481,13 @@ def draw_halo(force=False):
         ECHO.sig = sig
     dt = 0.0 if ECHO.last_t is None else min(0.2, t - ECHO.last_t); ECHO.last_t = t
     im = ECHO.r.render(label, tm, vs, dt, sub, fx)
-    ECHO.win.show(im, root.winfo_x(), root.winfo_y(), float(CFG['alpha']))
+    halo_show(im)
 def draw(force=False):
     if HALO and ECHO.r:
         try: return draw_halo(force)
         except Exception as e:
-            log('draw_halo: %r\n%s' % (e, traceback.format_exc())); return
+            log('draw_halo: %r\n%s' % (e, traceback.format_exc())); halo_failed('draw %r' % e)
+            if HALO: return
     w, h = SIZES.get(CFG['size'], SIZES['m']); st = state(force)
     if CFG['beep'] and not HALO and ENABLED[0] and st['soon'] and _last['beeped'] != int((st['t'] + st['left']) // 60):
         _last['beeped'] = int((st['t'] + st['left']) // 60); beep()
