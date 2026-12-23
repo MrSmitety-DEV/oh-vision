@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """ตัวอ่านตัวหนังสือบนจอ (OCR) ชุดเดียว ใช้ร่วมกันทั้ง Thai Tooltip และ Build Overlay
-  • โหลดตอนเปิดเกมจริงเท่านั้น (warm) และคืน RAM เมื่อไม่ได้อยู่ในเกมเกิน 10 นาที (idle)
+  • โหลดตอนเปิดเกมจริงเท่านั้น (warm) และคืน RAM ทันทีที่ปิดเกม หรือเมื่อสลับไปทำอย่างอื่นเกิน 10 นาที (idle)
   • โมเดลโหลดชุดเดียว (เดิมโหลดแยกตัวละชุด) · จำกัดจำนวนเธรด และไม่ให้เธรดวนรอเปล่าๆ กันแย่ง CPU จากเกม"""
 import gc, os, sys, threading, time
 import oh_win
@@ -105,10 +105,10 @@ class OCR:
         return _base is not None
 
 
-def idle():
-    """ไม่ได้อยู่ในเกม: ถ้านานพอแล้ว คืน RAM ของโมเดล (~250 MB)"""
+def idle(now=False):
+    """ไม่ได้อยู่ในเกม: ถ้านานพอแล้ว คืน RAM ของโมเดล (~250 MB) · now=True = ปิดเกมแล้ว คืนเลย"""
     global _base
-    if _base is None or time.time() - _last[0] < UNLOAD_AFTER:
+    if _base is None or time.time() - _last[0] < (1 if now else UNLOAD_AFTER):
         return False
     with _lock:
         if _base is None or _busy[0]:

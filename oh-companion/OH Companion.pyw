@@ -559,7 +559,9 @@ class Home:
         self.f_pill = tkfont.Font(family=FONT, size=-z(11), weight='bold')
         self.f_sm = tkfont.Font(family=FONT, size=-z(11))
         self.f_row = tkfont.Font(family=FONT, size=-z(13))
-        self.f_time = tkfont.Font(family=FONT, size=-z(30), weight='bold')
+        # ตัวเลขเวลาใช้ฟอนต์เดียวกับตัวจับเวลาบนจอ (Bahnschrift) · เครื่องที่ไม่มีใช้ฟอนต์เดิม
+        num = next((f for f in ('Bahnschrift SemiBold', 'Bahnschrift') if f in tkfont.families()), None)
+        self.f_time = tkfont.Font(family=num or FONT, size=-z(32 if num else 30), weight='normal' if num == 'Bahnschrift SemiBold' else 'bold')
         self.IW = z(self.W - 32)                  # ความกว้างเนื้อหา
         self.hover = None; self.sheet_on = False
         body = self.body = tk.Frame(w, bg=BG); body.pack(fill='both', padx=z(16), pady=(z(12), z(14)))
@@ -788,8 +790,9 @@ class Home:
             return
         t['sig'] = sig
         base = TILE_H if hv == 'body' else TILE
-        fill = mix(c, base, .14) if on else base
-        edge = mix(c, BG, .45) if on else (mix('#ffffff', BG, .10) if hv == 'body' else base)
+        rest = on and tone == 'sleep'                # เกมไม่ได้เปิด: ไทล์หรี่ลง ป้ายขึ้น "พัก"
+        fill = mix(c, base, .05 if rest else .14) if on else base
+        edge = mix(c, BG, .22 if rest else .45) if on else (mix('#ffffff', BG, .10) if hv == 'body' else base)
         im = self.rr(W, H, z(18), fill, edge)
         hot = []
         ic = z(38)
@@ -810,11 +813,11 @@ class Home:
             self.rr(pw, ph, ph // 2, mix(c, fill, .34 if hv == 'pick' else .22), im=im, xy=(px0, py0))
             hot.append(('pick', px0, py0, px1, py0 + ph)); pick = (px0, py0, pw, ph)
         # ป้ายเปิด/ปิด
-        pill = 'เปิด' if on else 'ปิด'
+        pill = 'พัก' if rest else 'เปิด' if on else 'ปิด'
         pw = self.f_pill.measure(pill) + z(18); ph = z(20)
         tx = ix + ic + z(14) if wide else z(14)
         py = z(62) if wide else H - z(14) - ph
-        self.rr(pw, ph, ph // 2, c if on else mix('#ffffff', fill, .07), im=im, xy=(tx, py))
+        self.rr(pw, ph, ph // 2, mix(c, fill, .28) if rest else c if on else mix('#ffffff', fill, .07), im=im, xy=(tx, py))
         bx = tx + pw + z(6)
         if badge:
             bw = self.f_pill.measure(badge[0]) + z(18)
@@ -825,7 +828,7 @@ class Home:
         if pick:
             cv.create_text(pick[0] + pick[2] // 2, pick[1] + pick[3] // 2, text='เลือกบิ้ว',
                            fill=mix(c, '#ffffff', .55), font=self.f_pill)
-        cv.create_text(tx + pw // 2, py + ph // 2, text=pill, fill='#0b0d12' if on else T_OFF, font=self.f_pill)
+        cv.create_text(tx + pw // 2, py + ph // 2, text=pill, fill=mix(c, '#ffffff', .55) if rest else '#0b0d12' if on else T_OFF, font=self.f_pill)
         if badge:
             cv.create_text(bx + bw // 2, py + ph // 2, text=badge[0], fill='#14110a', font=self.f_pill)
         # ชื่อ + สถานะ

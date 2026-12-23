@@ -422,7 +422,7 @@ def state(force):
     nxt = t + left if not vis else t + left + float(S['gap']) * 60
     return {'t': t, 'vis': vis, 'left': left, 'frac': frac, 'soon': soon, 'ending': ending, 'blink': blink,
             'col': (C_END if blink else C_VIS) if ending else (C_VIS if vis else (C_SOON if soon else C_REST)),
-            'label': ('%s · เหลือ' if vis else '%s · เริ่มใน') % S['name'],
+            'label': ('%s · เหลือ' if vis else '%s · เกิดใน') % S['name'],
             'time': fmt(left), 'sub': HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else 'ถัดไป ' + hhmmss(nxt)),
             'locked': CFG['locked'], 'off': S.get('on') == '0'}
 class _Echo: r = None; win = None; snd = None; alerts = None; last_t = None; sig = None; still = False

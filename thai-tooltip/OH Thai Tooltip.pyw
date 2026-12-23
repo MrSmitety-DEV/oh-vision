@@ -678,6 +678,7 @@ class Worker(threading.Thread):
         self.job_key = None
         self.debug_next = False
         self.running = True
+        self.asleep = False         # เกมไม่ได้เปิดอยู่ในเครื่อง → หยุดทำงานทั้งหมด รอจนกว่าจะเปิดเกม
         self.active = False         # กำลังอยู่ในเกม (หน้าต่างแปลต้องตอบสนองเร็ว)
         self.hint_ok = True         # "เมาส์ซ่อน = กำลังเล่นอยู่" ใช้ได้กับเครื่องนี้ไหม (ถ้าเคยเจอกล่องไอเทมตอนเมาส์ซ่อน = ใช้ไม่ได้)
         self.hidden = False
@@ -748,7 +749,7 @@ class Worker(threading.Thread):
         oh_win.low_priority()
         last_pos = None; still = time.time(); self.last_scan = 0.0; mons = None; mons_t = 0.0
         while self.running:
-            time.sleep(0.12 if self.active else 0.4)         # ไม่ได้อยู่ในเกม: ดูแค่ว่ากลับเข้าเกมหรือยัง
+            time.sleep(0.12 if self.active else 1.0 if self.asleep else 0.4)         # ไม่ได้อยู่ในเกม: ดูแค่ว่ากลับเข้าเกมหรือยัง
             try:
                 if not GATE.is_set() or not SET['enabled'] or not (SET['any_window'] or fg_is_game()):
                     if self.cur_rect:
@@ -756,8 +757,15 @@ class Worker(threading.Thread):
                     if self.active:
                         self.active = False; self.prev_th = None
                         log('left game', round(time.time() - self.t_in), 's · scans', self.n_scan, '· cursor hidden', self.n_hid, 'of', self.n_tick, 'ticks · hint', self.hint_ok)
-                    oh_ocr.idle()                             # ออกจากเกมนานแล้ว → คืน RAM
+                    off = not SET['any_window'] and not oh_win.game_running(GAME_EXE)
+                    if off != self.asleep:
+                        self.asleep = off; log('game closed -> sleep' if off else 'game open -> wake'); self.q.put(('menu', None))
+                        if off:
+                            self.cache.clear(); self.thumbs.clear()
+                    oh_ocr.idle(off)                          # ปิดเกม → คืน RAM เลย · แค่สลับจอ → รอ 10 นาที
                     continue
+                if self.asleep:
+                    self.asleep = False; log('game open -> wake'); self.q.put(('menu', None))
                 if not self.active:
                     self.t_in = time.time(); self.n_scan = self.n_hid = self.n_tick = 0
                 self.active = True

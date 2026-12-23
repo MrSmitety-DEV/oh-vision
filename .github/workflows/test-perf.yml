@@ -34,6 +34,18 @@ jobs:
           subprocess.check_call(cmd, shell=True, cwd='oh-companion')
       - uses: actions/upload-artifact@v4
         with: {name: OH-Companion-test, path: oh-companion/dist/OH-Companion.exe, retention-days: 14}
-      - name: Check
-        run: python bench/func2.py final play,tip,play,weapons,play oh-companion/dist/OH-Companion.exe --tray
-      - run: python bench/run.py oh-companion new
+      - name: Sleep and wake with the game
+        run: python bench/sleep.py exe oh-companion/dist/OH-Companion.exe
+      - name: Vision look, standalone vs Companion
+        shell: pwsh
+        run: |
+          $r = "https://github.com/MrSmitety-DEV/oh-vision/releases/download"
+          Invoke-WebRequest "$r/vision-v1.3.4/OH-Vision-Time-Tracker.exe" -OutFile "$env:RUNNER_TEMP\Tracker_old.exe"
+          Invoke-WebRequest "$r/oh-companion-v1.1.4/OH-Companion.exe" -OutFile "$env:RUNNER_TEMP\Companion_old.exe"
+          python bench/parity.py "companion_old=$env:RUNNER_TEMP\Companion_old.exe" "tracker_old=$env:RUNNER_TEMP\Tracker_old.exe" "companion_new=oh-companion/dist/OH-Companion.exe" "tracker_new=vision/OH-Vision Time Tracker.pyw"
+      - name: Standalone apps sleep and wake
+        shell: pwsh
+        run: |
+          Remove-Item thai-tooltip/member_edition.flag -ErrorAction SilentlyContinue
+          python bench/sleep.py thai "thai-tooltip/OH Thai Tooltip.pyw"
+          python bench/sleep.py build "build-overlay/OH Build Overlay.pyw"

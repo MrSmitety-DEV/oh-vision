@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """ตัวช่วยถาม Windows แบบประหยัด ใช้ร่วมกันใน Thai Tooltip และ Build Overlay
   • fg_exe()  ชื่อโปรแกรมที่อยู่หน้าสุด (จำผลของหน้าต่างเดิมไว้ ไม่ต้องเปิดโปรเซสดูใหม่ทุกครั้ง)
+  • game_running()  เกมเปิดอยู่ในเครื่องไหม (ดูจากรายชื่อโปรแกรมที่เปิดอยู่ ไม่ได้แตะตัวเกม)
   • cursor()  ตำแหน่งเมาส์ + เมาส์โชว์อยู่บนจอไหม (กำลังเดิน/ยิงในเกม เมาส์จะซ่อน = ไม่มีกล่องไอเทมให้อ่าน)"""
 import os, sys, time
 IS_WIN = sys.platform == 'win32'
@@ -40,6 +41,46 @@ def fg_exe():
             _k.CloseHandle(p)
     _fg[:] = [h, pid.value, name, time.time()]
     return name
+
+
+def _processes():
+    """ชื่อไฟล์ .exe ของโปรแกรมทั้งหมดที่เปิดอยู่ (ตัวพิมพ์เล็ก) · None = ถามไม่ได้"""
+    class PE(ctypes.Structure):
+        _fields_ = [('dwSize', W.DWORD), ('cntUsage', W.DWORD), ('pid', W.DWORD), ('heap', ctypes.c_size_t), ('mod', W.DWORD),
+                    ('threads', W.DWORD), ('ppid', W.DWORD), ('prio', W.LONG), ('flags', W.DWORD), ('exe', W.WCHAR * 260)]
+    _k.CreateToolhelp32Snapshot.argtypes = [W.DWORD, W.DWORD]; _k.CreateToolhelp32Snapshot.restype = W.HANDLE
+    _k.Process32FirstW.argtypes = _k.Process32NextW.argtypes = [W.HANDLE, ctypes.c_void_p]
+    h = _k.CreateToolhelp32Snapshot(2, 0)
+    if not h or h == ctypes.c_void_p(-1).value:
+        return None
+    out = set(); e = PE(); e.dwSize = ctypes.sizeof(PE)
+    try:
+        ok = _k.Process32FirstW(h, ctypes.byref(e))
+        while ok:
+            out.add(e.exe.lower())
+            ok = _k.Process32NextW(h, ctypes.byref(e))
+    finally:
+        _k.CloseHandle(h)
+    return out or None
+
+
+_run = [False, 0.0]                 # เกมเปิดอยู่ไหม, เวลาที่ดูล่าสุด
+
+
+def game_running(exe='once_human.exe', every=2.0):
+    """เกมเปิดอยู่ไหม · ดูใหม่ทุก 2 วิ (เกมอยู่หน้าสุดอยู่แล้วไม่ต้องดู) · ถามไม่ได้ = ถือว่าเปิดอยู่ จะได้ไม่หยุดทำงานผิดๆ"""
+    if not IS_WIN:
+        return True
+    now = time.time()
+    if fg_exe() == exe:
+        _run[:] = [True, now]
+    elif now - _run[1] >= every:
+        try:
+            ps = _processes()
+        except Exception:
+            ps = None
+        _run[:] = [ps is None or exe in ps, now]
+    return _run[0]
 
 
 def cursor():

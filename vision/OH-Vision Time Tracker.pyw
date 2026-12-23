@@ -244,6 +244,12 @@ def to_keyed(im):
     out.paste(Image.new('RGB', im.size, tuple(int(KEY[i:i + 2], 16) for i in (1, 3, 5))), mask=a)
     return out
 
+if WIN:          # ต้องตั้งก่อนสร้างหน้าต่าง และตั้งแบบเดียวกับ OH Companion → ขนาด/ความคมของตัวจับเวลาเท่ากันทุกการย่อขยายจอ
+    try:
+        import ctypes; ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try: ctypes.windll.user32.SetProcessDPIAware()
+        except Exception: pass
 root = tk.Tk(); root.title('OH-Vision Time Tracker')
 try: root.iconbitmap(os.path.join(RES, 'vision.ico'))
 except Exception: pass
@@ -266,8 +272,6 @@ cv = tk.Canvas(root, bg='black' if HALO else (KEY if WIN else C_BG), highlightth
 if WIN:
     import ctypes
     from ctypes import wintypes
-    try: ctypes.windll.shcore.SetProcessDpiAwareness(1)
-    except Exception: pass
     user32 = ctypes.windll.user32
     GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = -20, 0x80000, 0x20, 0x80, 0x08000000
     def hwnd(w=None):
@@ -427,7 +431,7 @@ def state(force):
     nxt = t + left if not vis else t + left + float(S['gap']) * 60
     return {'t': t, 'vis': vis, 'left': left, 'frac': frac, 'soon': soon, 'ending': ending, 'blink': blink,
             'col': (C_END if blink else C_VIS) if ending else (C_VIS if vis else (C_SOON if soon else C_REST)),
-            'label': ('%s · เหลือ' if vis else '%s · เริ่มใน') % S['name'],
+            'label': ('%s · เหลือ' if vis else '%s · เกิดใน') % S['name'],
             'time': fmt(left), 'sub': HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else 'ถัดไป ' + hhmmss(nxt)),
             'locked': CFG['locked'], 'off': S.get('on') == '0'}
 class _Echo: r = None; win = None; snd = None; alerts = None; last_t = None; sig = None; still = False

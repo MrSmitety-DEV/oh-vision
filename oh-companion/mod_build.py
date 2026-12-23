@@ -666,7 +666,7 @@ class Worker(threading.Thread):
         self.q = q; self.running = True; self.build = None; self.status = {}
         self.sig = {}; self.cache = {}; self.ui_fg = False; self.flush = False
         self.ocr = oh_ocr.OCR(960, log)              # ชุดเดียวกับ Thai Tooltip · โหลดจริงตอนต้องอ่านครั้งแรก
-        self.seen = None; self.wait = 0; self.active = False; self.page = None; self.quick = False; self.prev = {}; self.skip = {}
+        self.seen = None; self.wait = 0; self.active = False; self.asleep = False; self.page = None; self.quick = False; self.prev = {}; self.skip = {}
 
     reads = 0                    # จำนวนครั้งที่อ่านตัวหนังสือ (ลง log ไว้เช็คว่าไม่ได้อ่านถี่เกิน)
 
@@ -719,18 +719,26 @@ class Worker(threading.Thread):
         page = None; lastgeo = None; bp_sig = None; warmed = False
         self.q.put(('ready', None))
         while self.running:
-            time.sleep(0.3 if page else 0.25 if self.quick else 0.4 if self.active else 0.6)
+            time.sleep(0.3 if page else 0.25 if self.quick else 0.4 if self.active else 1.0 if self.asleep else 0.6)
             self.page = page; self.quick = False
             try:
                 if not SET['enabled']:
-                    self.q.put(('page', (None, None))); continue
+                    self.active = False; self.asleep = not SET.get('any_window') and not oh_win.game_running(GAME_EXE)
+                    self.q.put(('page', (None, None))); oh_ocr.idle(self.asleep); continue
                 geo = game_rect()
                 if not geo:
                     self.active = False; self.wait = 0; self.seen = None
                     if not self.ui_fg:
                         self.q.put(('page', (None, None)))
-                    oh_ocr.idle()                                # ออกจากเกมนานแล้ว → คืน RAM
+                    off = not SET.get('any_window') and not oh_win.game_running(GAME_EXE)
+                    if off != self.asleep:
+                        self.asleep = off; log('game closed -> sleep' if off else 'game open -> wake')
+                        if off:
+                            page = None; self.sig.clear(); self.cache.clear(); self.q.put(('marks', None))
+                    oh_ocr.idle(off)                             # ปิดเกม → คืน RAM เลย · แค่สลับจอ → รอ 10 นาที
                     continue
+                if self.asleep:
+                    self.asleep = False; log('game open -> wake')
                 self.active = True
                 if not (warmed and self.ocr.loaded):
                     try:
@@ -929,6 +937,8 @@ def start(root, host):
                 return 'กำลังโหลดตัวอ่านตัวอักษร…', 'dim'
             if not strip.build:
                 return 'ยังไม่ได้เลือกบิ้ว · กด "เลือกบิ้ว"', 'warn'
+            if wk.asleep and SET['enabled']:
+                return 'พักอยู่ รอเปิดเกม · ' + strip.build.title[:42], 'sleep'
             t = 'บิ้ว: ' + strip.build.title[:42]
             return (t + ' · ซ่อนอยู่ (Ctrl+Alt+B)', 'dim') if not SET['enabled'] else (t, 'ok')
 
