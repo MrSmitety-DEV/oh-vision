@@ -14,15 +14,10 @@ def patch():
             def show(self, *a, **k): C['draw'] += 1; return sh(self, *a, **k)
             E.LayeredWindow.show = show
         m = sys.modules.get('mss')
-        if m and hasattr(m, 'mss') and 'm' not in done:
-            done.add('m'); o = m.mss
-            def mk(*a, **k):
-                sct = o(*a, **k); g = sct.grab
-                class W:
-                    def __getattr__(s, n): return getattr(sct, n)
-                    def grab(s, r): C['grab'] += 1; C['grab_mpx'] += r['width'] * r['height'] / 1e6; return g(r)
-                return W()
-            m.mss = mk
+        if m and hasattr(m, 'mss') and hasattr(m, 'MSS') and 'm' not in done:
+            done.add('m'); g = m.MSS.grab
+            def grab(self, r): C['grab'] += 1; C['grab_mpx'] += r['width'] * r['height'] / 1e6; return g(self, r)
+            m.MSS.grab = grab
         r = sys.modules.get('rapidocr')
         if r and hasattr(r, 'RapidOCR') and 'r' not in done:
             done.add('r'); K = r.RapidOCR; oc = K.__call__
