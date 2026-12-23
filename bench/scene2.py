@@ -29,7 +29,7 @@ def step():
     try: n = open(sys.argv[1]).read().strip() or 'play'
     except OSError: n = 'play'
     if n != cur[0]:
-        cur[0] = n
+        cur[0] = n; U.keybd_event(0x12, 0, 0, 0); U.SetForegroundWindow(U.GetParent(r.winfo_id()) or r.winfo_id()); U.keybd_event(0x12, 0, 2, 0); r.lift(); r.focus_force()
         if n == 'play': c.itemconfig(it, image=play); c.itemconfig(hud, state='normal'); r.config(cursor='none'); U.SetCursorPos(W // 2, H // 2)
         else: c.itemconfig(it, image=P[n]); c.coords(it, 0, 0); c.itemconfig(hud, state='hidden'); r.config(cursor='arrow'); U.SetCursorPos(640, 260)
     r.after(100, step)

@@ -18,10 +18,12 @@ def shot(n):
 try:
     for st in steps:
         open(ad + '/step.txt', 'w').write(st); T = tree(); a = sum(sum(q.cpu_times()[:2]) for q in T); time.sleep(7)
-        print(f'STEP|{label}|{st}|cpu {(sum(sum(q.cpu_times()[:2]) for q in T) - a) / 7 * 100:.0f}% core|rss {sum(q.memory_info().rss for q in T) / 1e6:.0f} MB', flush=True)
+        print(f'STEP|{label}|{st}|cpu {(sum(sum(q.cpu_times()[:2]) for q in T if q.is_running()) - a) / 7 * 100:.0f}% core|rss {sum(q.memory_info().rss for q in T) / 1e6:.0f} MB', flush=True)
         if st != 'play': shot(st)
+except psutil.Error as e: print('DEAD', label, repr(e), 'main alive', p.poll() is None)
+try:
     for q in reversed(tree()): q.kill()
-except psutil.Error as e: print('DEAD', label, repr(e))
+except psutil.Error: pass
 s.kill()
 for r, _, fs in os.walk(ad):
     for f in fs:
