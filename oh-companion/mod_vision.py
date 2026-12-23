@@ -38,7 +38,7 @@ def crash(exc_type, exc, tb):
     except Exception: pass
     os._exit(1)
 
-VERSION = '1.3.3'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
+VERSION = '1.3.5'   # เปลี่ยนเลขนี้ทุกครั้งที่แก้โปรแกรมแล้วจะแจกใหม่
 APP = 'MrSmitetyVision'
 PORT = 47615
 SB_URL = 'https://ejletwoddaqdnjjqjwun.supabase.co'

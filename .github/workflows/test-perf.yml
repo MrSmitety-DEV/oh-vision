@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  bench:
+  halo:
     runs-on: windows-latest
     env: {PYTHONIOENCODING: utf-8}
     steps:
@@ -19,13 +19,42 @@ jobs:
         with: {ref: main, path: base}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
+      - run: python -m pip install pillow
+      - run: |
+          python bench/halo_ms.py base/oh-companion old 0
+          python bench/halo_ms.py oh-companion new 0
+          python bench/halo_ms.py oh-companion pool4 4
+          python bench/halo_ms.py base/oh-companion old 0
+          python bench/halo_ms.py oh-companion new 0
+          python bench/halo_ms.py oh-companion pool4 4 prof
+  testbuild:
+    runs-on: windows-latest
+    env: {PYTHONIOENCODING: utf-8}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
       - run: python -m pip install pyinstaller pillow pystray mss rapidfuzz numpy onnxruntime rapidocr==3.10.0 psutil
-      - name: Resolution
+      - name: Drop ffmpeg
         shell: pwsh
         run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
-          Start-Sleep 3
-          python -c "import ctypes,os;print('SCREEN',ctypes.windll.user32.GetSystemMetrics(0),ctypes.windll.user32.GetSystemMetrics(1),'CPU',os.cpu_count())"
-      - shell: pwsh
-        run: Remove-Item thai-tooltip/member_edition.flag -ErrorAction SilentlyContinue
-      - run: python bench/func2.py thai play,tip,play,tip "thai-tooltip/OH Thai Tooltip.pyw"
+          $d = python -c "import importlib.util,os;print(os.path.dirname(importlib.util.find_spec('cv2').origin))"
+          Get-ChildItem $d -Filter 'opencv_videoio_ffmpeg*.dll' | Remove-Item
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Build test version (1.1.4.9 = older than 1.1.5, so the real release still offers itself)
+        shell: python
+        run: |
+          import re, subprocess
+          p = 'oh-companion/OH Companion.pyw'; s = open(p, encoding='utf-8').read(); s = re.sub(r"^VERSION = '[^']+'", "VERSION = '1.1.4.9'", s, flags=re.M); open(p, 'w', encoding='utf-8', newline='\n').write(s)
+          y = open('.github/workflows/build-oh-companion.yml', encoding='utf-8').read()
+          cmd = re.search(r'name: Build exe.*?run: >\n(.*?)\n\n', y, re.S).group(1); cmd = ' '.join(l.strip() for l in cmd.split('\n'))
+          subprocess.check_call(cmd, shell=True, cwd='oh-companion')
+      - uses: actions/upload-artifact@v4
+        with: {name: OH-Companion-test, path: oh-companion/dist/OH-Companion.exe, retention-days: 14}
+      - name: Soak
+        run: python bench/func2.py soak play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,play,play oh-companion/dist/OH-Companion.exe --tray
+      - name: Always-on strip
+        shell: pwsh
+        run: |
+          $env:ALWAYS = "1"
+          python bench/func2.py always play,weapons,play oh-companion/dist/OH-Companion.exe --tray

@@ -2,7 +2,7 @@
 """OH Thai Tooltip — ชี้ที่ไอเทมใน Once Human แล้วขึ้นคำแปลไทยข้างกล่องรายละเอียด
 ทำงานจากภาพหน้าจออย่างเดียว: ไม่อ่านหน่วยความจำเกม ไม่แก้ไฟล์เกม ไม่ส่งปุ่มเข้าเกม
 by MrSmitety Hub"""
-VERSION = '0.8.5'
+VERSION = '0.8.6'
 APP = 'OH Thai Tooltip'
 PORT = 47616
 GAME_EXE = 'once_human.exe'
@@ -755,18 +755,21 @@ class Worker(threading.Thread):
                         self.q.put(('hide', None)); self.cur_rect = None; self.cur_thumb = None
                     if self.active:
                         self.active = False; self.prev_th = None
+                        log('left game', round(time.time() - self.t_in), 's · scans', self.n_scan, '· cursor hidden', self.n_hid, 'of', self.n_tick, 'ticks · hint', self.hint_ok)
                     oh_ocr.idle()                             # ออกจากเกมนานแล้ว → คืน RAM
                     continue
+                if not self.active:
+                    self.t_in = time.time(); self.n_scan = self.n_hid = self.n_tick = 0
                 self.active = True
                 self.warm()
                 cx, cy, vis = oh_win.cursor()
                 now = time.time(); pos = (cx, cy); moved = pos != last_pos
                 if moved or vis == self.hidden:               # เมาส์ขยับ หรือเพิ่งโผล่/เพิ่งซ่อน
                     last_pos = pos; still = now; moved = True
-                self.hidden = not vis
+                self.hidden = not vis; self.n_tick += 1; self.n_hid += self.hidden
                 if not self.due(now, moved, now - still):
                     continue
-                self.last_scan = now
+                self.last_scan = now; self.n_scan += 1
                 if mons is None or now - mons_t > 10:         # รายชื่อจอไม่ค่อยเปลี่ยน ถามใหม่ทุก 10 วิพอ
                     mons = list(sct.monitors); mons_t = now
                 mon = None

@@ -2,7 +2,7 @@
 """OH Build Overlay — เลือกบิ้วจาก MrSmitety Hub แล้วโชว์เป็นแถบโปร่งในหน้าใส่ของของ Once Human
 ชิ้นไหนใส่ตรงบิ้วแล้วจะสว่างขึ้น · ทำงานจากภาพหน้าจออย่างเดียว: ไม่อ่านหน่วยความจำเกม ไม่แก้ไฟล์เกม ไม่ส่งปุ่มเข้าเกม
 by MrSmitety Hub"""
-VERSION = '0.2.7'
+VERSION = '0.2.8'
 APP = 'OH Build Overlay'
 PORT = 47617
 GAME_EXE = 'once_human.exe'
@@ -668,7 +668,10 @@ class Worker(threading.Thread):
         self.ocr = oh_ocr.OCR(960, log)              # ชุดเดียวกับ Thai Tooltip · โหลดจริงตอนต้องอ่านครั้งแรก
         self.seen = None; self.wait = 0; self.active = False; self.page = None; self.quick = False; self.prev = {}; self.skip = {}
 
+    reads = 0                    # จำนวนครั้งที่อ่านตัวหนังสือ (ลง log ไว้เช็คว่าไม่ได้อ่านถี่เกิน)
+
     def O(self, img, off=(0, 0)):
+        self.reads += 1
         r = self.ocr(np.ascontiguousarray(img[:, :, ::-1]))
         if getattr(r, 'boxes', None) is None or getattr(r, 'txts', None) is None:
             return []
@@ -760,7 +763,7 @@ class Worker(threading.Thread):
                 if pg == 'gear' and R.nav_active(frame, n) != 'gear':
                     pg = None                                   # เปิดกระเป๋าแท็บอื่น (Backpack / Tech / Blueprints ...) → ไม่ต้องโชว์
                 if pg != page:
-                    page = pg; self.q.put(('hint', ('', 'info')))
+                    log('page', page, '->', pg, 'cursor', oh_win.cursor()[2], 'ocr', self.reads); page = pg; self.q.put(('hint', ('', 'info')))
                 self.q.put(('page', (pg or ('play' if SET.get('always') else None), geo)))
                 b = self.build
                 if not pg or not b:
