@@ -935,10 +935,10 @@ def start(root, host):
         def status(self):
             if not st['ready']:
                 return 'กำลังโหลดตัวอ่านตัวอักษร…', 'dim'
+            if wk.asleep and SET['enabled']:
+                return 'พักอยู่ รอเปิดเกม · ' + (strip.build.title[:42] if strip.build else 'ยังไม่ได้เลือกบิ้ว'), 'sleep'
             if not strip.build:
                 return 'ยังไม่ได้เลือกบิ้ว · กด "เลือกบิ้ว"', 'warn'
-            if wk.asleep and SET['enabled']:
-                return 'พักอยู่ รอเปิดเกม · ' + strip.build.title[:42], 'sleep'
             t = 'บิ้ว: ' + strip.build.title[:42]
             return (t + ' · ซ่อนอยู่ (Ctrl+Alt+B)', 'dim') if not SET['enabled'] else (t, 'ok')
 

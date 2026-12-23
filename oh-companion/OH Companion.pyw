@@ -703,6 +703,7 @@ class Home:
     def draw_live(self):
         z = self.z; c = self.live; W, H = self.IW, z(70)
         lab, sub, tm, col = 'Vision Timer ปิดอยู่', 'กดไทล์ Vision Timer เพื่อเปิด', '--:--', '#5d6675'
+        lc, em = T_FG2, None              # สีป้าย + ตราสัญลักษณ์: ชุดเดียวกับตัวจับเวลาบนจอ (ทอง → แดงเมื่อบอสใกล้หมดเวลา)
         V = sys.modules.get('mod_vision')
         if 'vision' in self.host.ctl and V and SET['mods'].get('vision'):
             try:
@@ -711,21 +712,30 @@ class Home:
                     lab, sub, tm, col = 'ตัวจับเวลาปิดอยู่ (ตั้งจากเว็บ)', '', '--:--', '#5d6675'
                 else:
                     lab, sub, tm = st['label'], st['sub'], st['time']
-                    col = mix(st['col'], '#ffffff', .85)
+                    col = '#ffffff'
+                    H_ = V.echo_hud; q = round(H_.visual_state(st['vis'], st['left'], float(V.CFG['settings']['len']) * 60)['mix'], 1)
+                    lc = '#%02x%02x%02x' % H_._lc(H_.LAB_GOLD, H_.LAB_RED, q)
+                    em = (lc, getattr(V.ECHO.r, 'icon_mask', None) is not None)
                     if getattr(V, 'HIDDEN', False):
                         sub = 'ซ่อนบนจออยู่ · Ctrl+Alt+V'
             except Exception:
                 pass
-        sig = (lab, sub, tm, col, W)
+        sig = (lab, sub, tm, col, lc, em, W)
         if sig == getattr(c, '_sig', None):
             return
         c._sig = sig; c.delete('all')
         if not getattr(c, '_bg', None):
             c._bg = ImageTk.PhotoImage(self.rr(W, H, z(16), TILE))
         c.create_image(0, 0, image=c._bg, anchor='nw')
-        c.create_text(z(16), z(22), text=lab, fill=T_FG2, font=self.f_row, anchor='w')
+        x = z(16)
+        if em and em[1]:
+            if getattr(c, '_emk', None) != em:
+                ic = z(46); mk = V.ECHO.r.icon_mask; mk = mk.crop(mk.getbbox() or (0, 0, 1, 1)); mk.thumbnail((ic, ic), Image.LANCZOS)
+                im = Image.new('RGBA', mk.size, em[0]); im.putalpha(mk.point(lambda v: int(v * .8))); c._emk, c._em = em, ImageTk.PhotoImage(im)
+            c.create_image(z(12) + z(23), H // 2, image=c._em); x = z(12) + z(46) + z(9)
+        c.create_text(x, z(22), text=lab, fill=lc, font=self.f_row, anchor='w')
         if sub:
-            c.create_text(z(16), z(46), text=sub, fill=DIM, font=self.f_sm, anchor='w')
+            c.create_text(x, z(46), text=sub, fill=DIM, font=self.f_sm, anchor='w')
         c.create_text(W - z(16), H // 2, text=tm, fill=col, font=self.f_time, anchor='e')
 
     # ── ไทล์

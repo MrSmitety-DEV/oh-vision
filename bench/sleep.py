@@ -5,6 +5,7 @@ label, cmd = sys.argv[1], sys.argv[2:]; here = os.path.dirname(os.path.abspath(_
 game = os.path.join(os.path.dirname(sys.executable), 'once_human.exe'); shutil.copy(sys.executable, game)
 for d in ('OHCompanion', 'OHThaiTooltip', 'OHBuildOverlay', 'MrSmitetyVision'): os.makedirs(ad + '/' + d); json.dump({'never': True}, open(f'{ad}/{d}/companion_notice.json', 'w'))
 json.dump({'first': False, 'home_on_start': True, 'home_xy': [1200, 300]}, open(ad + '/OHCompanion/settings.json', 'w'))
+json.dump({'x': 1400, 'y': 200}, open(ad + '/MrSmitetyVision/config.json', 'w'))
 json.dump({'mt': False}, open(ad + '/OHThaiTooltip/settings.json', 'w'))
 cwd = None
 if cmd[0].endswith('.pyw'): cwd = os.path.dirname(os.path.abspath(cmd[0])); cmd = [sys.executable, os.path.abspath(cmd[0])]
@@ -19,7 +20,7 @@ def meas(n, d):
     T = tree(); a = sum(sum(q.cpu_times()[:2]) for q in T); time.sleep(d)
     print(f'STEP|{label}|{n}|{time.strftime("%H:%M:%S")}|cpu {(sum(sum(q.cpu_times()[:2]) for q in T) - a) / d * 100:.1f}% core|private {sum(q.memory_info().private for q in T) / 1e6:.0f} MB|rss {sum(q.memory_info().rss for q in T) / 1e6:.0f} MB', flush=True)
 time.sleep(12); meas('no_game', 10); shot('no_game')
-for r in range(2):
+for r in range(1):
     s = subprocess.Popen([game, here + '/scene2.py', ad + '/step.txt']); print('GAME START', time.strftime('%H:%M:%S')); open(ad + '/step.txt', 'w').write('play'); time.sleep(9); meas('play', 6)
     open(ad + '/step.txt', 'w').write('tip'); meas('tip', 7); shot('tip%d' % r)
     open(ad + '/step.txt', 'w').write('weapons'); meas('weapons', 7); shot('weapons%d' % r)
