@@ -295,7 +295,7 @@ if WIN:
                 if k == HK_HIDE: toggle_hide('hotkey')
                 elif k == HK_LOCK: toggle_lock()
         except queue.Empty: pass
-        root.after(50, poll_hotkeys)
+        root.after(100, poll_hotkeys)
     def beep():
         try:
             import winsound; winsound.MessageBeep(winsound.MB_ICONASTERISK)
@@ -313,6 +313,7 @@ def toggle_hide(src='menu'):
         _ctx.HOST.set_enabled('vision', True); return
     HIDDEN = not HIDDEN
     log('ซ่อน=%s (สั่งจาก %s)' % (HIDDEN, src))
+    ECHO.sig = None
     if HIDDEN and src == 'hotkey':
         try: _ctx.HOST.toast('ซ่อน Vision Timer แล้ว (กด Ctrl+Alt+V)\nกด Ctrl+Alt+V อีกครั้งเพื่อแสดง', 5000)
         except Exception: pass
@@ -424,7 +425,7 @@ def state(force):
             'label': ('%s · เหลือ' if vis else '%s · เริ่มใน') % S['name'],
             'time': fmt(left), 'sub': HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else 'ถัดไป ' + hhmmss(nxt)),
             'locked': CFG['locked'], 'off': S.get('on') == '0'}
-class _Echo: r = None; win = None; snd = None; alerts = None; last_t = None; sig = None
+class _Echo: r = None; win = None; snd = None; alerts = None; last_t = None; sig = None; still = False
 ECHO = _Echo()
 def set_quality(k):
     CFG['quality'] = k; save_cfg(); ECHO.sig = None
@@ -464,7 +465,7 @@ def diag():
             'locked': CFG.get('locked'), 'pos': [CFG.get('x'), CFG.get('y')], 'hidden': HIDDEN, 'enabled': ENABLED[0],
             'layered_ok': bool(ECHO.win and ECHO.win.ok_once), 'last_err': HALO_WHY[0]}
 def halo_failed(why):
-    HALO_FAIL[0] += 1; HALO_WHY[0] = str(why)[:300]; log('Halo ผิดพลาดครั้งที่ %d: %s' % (HALO_FAIL[0], why))
+    HALO_FAIL[0] += 1; HALO_WHY[0] = str(why)[:300]; ECHO.sig = None; log('Halo ผิดพลาดครั้งที่ %d: %s' % (HALO_FAIL[0], why))
     if HALO_FAIL[0] >= 3: halo_fallback(why)
 def halo_show(im):
     if ECHO.win.show(im, root.winfo_x(), root.winfo_y(), float(CFG['alpha']), hwnd()): HALO_FAIL[0] = 0
@@ -482,10 +483,12 @@ def draw_halo(force=False):
     if S.get('on') == '0': label, tm, vs = 'ตัวจับเวลาปิดอยู่', '--:--', {'ph': 'rest', 'br': 0.0, 'mix': 0.0, 'cycles': None}
     else: label, tm = ('%s · เหลือ' if vis else '%s · เกิดใน') % S['name'], fmt(left)
     sub = HINT[0] if time.time() < HINT[1] else (SYNC_NOTE if force else '')
-    if not fx:
+    ECHO.still = ECHO.r.still(vs, fx)
+    if ECHO.still:     # ภาพนิ่ง: วาดใหม่เฉพาะเมื่อมีอะไรเปลี่ยน
         sig = (label, tm, sub, vs['ph'], vs['mix'], ECHO.r.s, CFG['alpha'], CFG['x'], CFG['y'])
         if sig == ECHO.sig: return
         ECHO.sig = sig
+    else: ECHO.sig = None
     dt = 0.0 if ECHO.last_t is None else min(0.2, t - ECHO.last_t); ECHO.last_t = t
     im = ECHO.r.render(label, tm, vs, dt, sub, fx)
     halo_show(im)
@@ -526,7 +529,7 @@ def poll_calls():
     try:
         while True: CALLQ.get_nowait()()
     except _q.Empty: pass
-    root.after(60, poll_calls)
+    root.after(100, poll_calls)
 TRAY = None
 def set_size(k): CFG.update(size=k); save_cfg(); apply_size(); _last['sig'] = None; ECHO.sig = None
 def set_alpha(a):
@@ -689,11 +692,15 @@ def build_from_clipboard():
     build_card_open(m.group(0).lower())
 
 _note_until = [0]
+# จังหวะวาด: มีแสง/ตัวโน้ตเคลื่อนไหว = 30 เฟรม/วิ · ภาพนิ่ง (รอบอส หรือโหมด Classic) = ตื่นตอนตัวเลขวินาทีจะเปลี่ยนพอดี
+def next_ms(fast):
+    if fast: return 33
+    try: left = phase(now())[1]; return max(20, min(250, int((left % 1.0) * 1000) + 8))
+    except Exception: return 250
 def loop():
     show_note = time.time() < _note_until[0]
     draw(force=show_note)
-    fast = HALO and ECHO.r and ECHO.win and CFG.get('quality', 'max') == 'max' and ENABLED[0] and not HIDDEN
-    root.after(33 if fast else 250, loop)
+    root.after(next_ms(HALO and ECHO.r and ECHO.win and CFG.get('quality', 'max') == 'max' and ENABLED[0] and not HIDDEN and not ECHO.still), loop)
 
 def server():
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

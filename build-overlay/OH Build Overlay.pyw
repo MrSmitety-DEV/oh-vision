@@ -56,7 +56,7 @@ import numpy as np
 from PIL import Image, ImageTk, ImageDraw
 
 sys.path.insert(0, BASE)
-import bo_read as R, bo_match as BM, detect   # noqa: E402
+import bo_read as R, bo_match as BM, detect, oh_ocr, oh_win   # noqa: E402
 
 D = json.load(open(os.path.join(BASE, 'bo_data.json'), encoding='utf-8'))
 
@@ -94,20 +94,8 @@ def game_rect():
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return None
-    if not SET.get('any_window'):
-        pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        h = kernel32.OpenProcess(0x1000, False, pid.value)
-        if not h:
-            return None
-        try:
-            buf = ctypes.create_unicode_buffer(520); n = wintypes.DWORD(520)
-            if not kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
-                return None
-            if os.path.basename(buf.value).lower() != GAME_EXE:
-                return None
-        finally:
-            kernel32.CloseHandle(h)
+    if not SET.get('any_window') and oh_win.fg_exe() != GAME_EXE:
+        return None
     rc = wintypes.RECT()
     if not user32.GetClientRect(hwnd, ctypes.byref(rc)):
         return None
@@ -677,32 +665,33 @@ class Worker(threading.Thread):
         super().__init__(daemon=True)
         self.q = q; self.running = True; self.build = None; self.status = {}
         self.sig = {}; self.cache = {}; self.ui_fg = False; self.flush = False
-
-    def ocr_init(self):
-        try:
-            from rapidocr import RapidOCR
-            self.v3 = True
-            try:      # จำกัดให้ใช้ 2 เธรด กันกิน CPU จนเกมกระตุก
-                self.ocr = RapidOCR(params={"Det.limit_type": "max", "Det.limit_side_len": 960,
-                                            "EngineConfig.onnxruntime.intra_op_num_threads": 2,
-                                            "EngineConfig.onnxruntime.inter_op_num_threads": 1})
-            except Exception:
-                self.ocr = RapidOCR(params={"Det.limit_type": "max", "Det.limit_side_len": 960})
-        except ImportError:
-            from rapidocr_onnxruntime import RapidOCR
-            self.ocr = RapidOCR(); self.v3 = False
+        self.ocr = oh_ocr.OCR(960, log)              # ชุดเดียวกับ Thai Tooltip · โหลดจริงตอนต้องอ่านครั้งแรก
+        self.seen = None; self.wait = 0; self.active = False; self.page = None; self.quick = False; self.prev = {}; self.skip = {}
 
     def O(self, img, off=(0, 0)):
-        img = np.ascontiguousarray(img[:, :, ::-1])
-        if self.v3:
-            r = self.ocr(img, use_cls=False)
-            if r.boxes is None:
-                return []
-            res = [([[p[0] + off[0], p[1] + off[1]] for p in r.boxes[i].tolist()], r.txts[i], r.scores[i]) for i in range(len(r.txts))]
-        else:
-            rr, _ = self.ocr(img, use_cls=False)
-            res = [([[p[0] + off[0], p[1] + off[1]] for p in b], t, s) for b, t, s in (rr or [])]
-        return R.lines_of(res)
+        r = self.ocr(np.ascontiguousarray(img[:, :, ::-1]))
+        if getattr(r, 'boxes', None) is None or getattr(r, 'txts', None) is None:
+            return []
+        return R.lines_of([([[p[0] + off[0], p[1] + off[1]] for p in r.boxes[i].tolist()], r.txts[i], r.scores[i]) for i in range(len(r.txts))])
+
+    def moving(self, frame, hidden):
+        """กำลังเดิน/ยิงอยู่ไหม (เรียกตอนยังไม่ได้อยู่หน้ากระเป๋า): มุมซ้ายบนเป็นฉากที่ขยับตลอด → ยังไม่ต้องอ่านตัวหนังสือ
+        หน้ากระเป๋าภาพจะนิ่ง → รอบถัดไป (0.25 วิ) ก็อ่านเลย · กันพลาด: ขยับไม่หยุดเกิน ~4 วิ (เมาส์ซ่อน ~12 วิ) ก็อ่านดูสักครั้ง"""
+        img, _ = R.crop(frame, 'title')
+        sg = R.sig(img)
+        if not R.changed(sg, self.sig.get('title'), 4.0) and 'title' in self.cache:
+            self.wait = 0; self.seen = sg
+            return False                              # ภาพเดิมที่เคยอ่านแล้ว: ใช้ผลเดิม ไม่เปลืองอะไร
+        calm = self.seen is not None and not R.changed(sg, self.seen, 4.0)
+        self.seen = sg
+        if calm:
+            self.wait = 0
+            return False
+        self.wait += 1
+        if self.wait >= (20 if hidden else 8):
+            self.wait = 0
+            return False
+        return True
 
     def region(self, frame, key, thr=6.0):
         """OCR บริเวณนั้นเฉพาะตอนภาพเปลี่ยน"""
@@ -710,34 +699,50 @@ class Worker(threading.Thread):
         sg = R.sig(img)
         if not R.changed(sg, self.sig.get(key), thr) and key in self.cache:
             return self.cache[key], False
+        if self.page is None and key != 'title' and key in self.cache:      # ยังไม่ได้อยู่หน้าใส่ของ และฉากหลังตรงนี้ขยับอยู่ → รอให้นิ่งก่อนค่อยอ่านใหม่
+            last = self.prev.get(key); self.prev[key] = sg
+            if R.changed(sg, last, thr) and self.skip.get(key, 0) < 8:
+                self.skip[key] = self.skip.get(key, 0) + 1; self.quick = self.skip[key] == 1
+                return self.cache[key], False
+        self.skip[key] = 0
         self.sig[key] = sg
         self.cache[key] = self.O(img, off)
         return self.cache[key], True
 
     def run(self):
-        try:
-            self.ocr_init()
-        except Exception:
-            log('ocr', traceback.format_exc()); self.q.put(('toast', 'โหลดตัวอ่านตัวอักษรไม่สำเร็จ ดู log')); return
         import mss
+        oh_win.low_priority()
         sct = mss.mss()
-        page = None; lastgeo = None; bp_sig = None
+        page = None; lastgeo = None; bp_sig = None; warmed = False
         self.q.put(('ready', None))
         while self.running:
-            time.sleep(0.3 if page else 0.6)            # นอกหน้าใส่ของเช็คช้าลง
+            time.sleep(0.3 if page else 0.25 if self.quick else 0.4 if self.active else 0.6)
+            self.page = page; self.quick = False
             try:
                 if not SET['enabled']:
                     self.q.put(('page', (None, None))); continue
                 geo = game_rect()
                 if not geo:
+                    self.active = False; self.wait = 0; self.seen = None
                     if not self.ui_fg:
                         self.q.put(('page', (None, None)))
+                    oh_ocr.idle()                                # ออกจากเกมนานแล้ว → คืน RAM
                     continue
+                self.active = True
+                if not (warmed and self.ocr.loaded):
+                    try:
+                        self.ocr.warm(); warmed = True
+                    except Exception:
+                        log('ocr', traceback.format_exc()); self.q.put(('toast', 'โหลดตัวอ่านตัวอักษรไม่สำเร็จ ดู log')); return
                 gx, gy, gw, gh = geo
                 if geo != lastgeo or self.flush:
                     self.flush = False
                     self.sig.clear(); self.cache.clear(); lastgeo = geo
                 frame = LazyFrame(sct, geo)
+                if page is None and self.moving(frame, not oh_win.cursor()[2]):
+                    self.quick = self.wait == 1
+                    self.q.put(('page', ('play' if SET.get('always') else None, geo))); self.q.put(('marks', None))
+                    continue
                 t, ch1 = self.region(frame, 'title', 4.0)
                 # หน้ากระเป๋าทุกหน้ามีตัวหนังสือมุมซ้ายบน (ชื่อหน้า หรือชื่อตัวละคร + Lv) · ไม่มี = กำลังเล่นอยู่ → ไม่ต้องอ่านส่วนอื่น (ประหยัด CPU)
                 has_t = any(l['t'] for l in t)
@@ -756,7 +761,7 @@ class Worker(threading.Thread):
                     pg = None                                   # เปิดกระเป๋าแท็บอื่น (Backpack / Tech / Blueprints ...) → ไม่ต้องโชว์
                 if pg != page:
                     page = pg; self.q.put(('hint', ('', 'info')))
-                self.q.put(('page', (pg if (pg or SET.get('always')) else None, geo)))
+                self.q.put(('page', (pg or ('play' if SET.get('always') else None), geo)))
                 b = self.build
                 if not pg or not b:
                     self.q.put(('marks', None)); continue
@@ -1028,7 +1033,7 @@ def main():
             pass
         except Exception:
             log('pump', traceback.format_exc())
-        root.after(50, pump)
+        root.after(50 if wk.active else 200, pump)
 
     root.after(50, pump)
     try:                                   # แจ้งว่ามี OH Companion แล้ว (เลือกย้ายหรือไม่ก็ได้)

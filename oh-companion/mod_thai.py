@@ -52,7 +52,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, BASE)
-import engine, detect   # noqa: E402
+import engine, detect, oh_ocr, oh_win   # noqa: E402
 
 # เวอร์ชัน Member: build ที่มีไฟล์ member_edition.flag ต้องตรวจยศ Member ผ่าน Discord ก่อนถึงจะแปลได้
 MEMBER_ED = os.path.exists(os.path.join(BASE, 'member_edition.flag'))
@@ -87,33 +87,8 @@ def save_set():
 
 
 # ───────────── Windows helpers ─────────────
-def cursor_pos():
-    if not IS_WIN:
-        return (0, 0)
-    p = wintypes.POINT()
-    user32.GetCursorPos(ctypes.byref(p))
-    return (p.x, p.y)
-
-
 def fg_is_game():
-    if not IS_WIN:
-        return True
-    hwnd = user32.GetForegroundWindow()
-    if not hwnd:
-        return False
-    pid = wintypes.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    h = kernel32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return False
-    try:
-        buf = ctypes.create_unicode_buffer(520)
-        n = wintypes.DWORD(520)
-        if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
-            return os.path.basename(buf.value).lower() == GAME_EXE
-    finally:
-        kernel32.CloseHandle(h)
-    return False
+    return not IS_WIN or oh_win.fg_exe() == GAME_EXE
 
 
 def make_clickthrough(win):
@@ -185,17 +160,8 @@ def mt(text):
 # ───────────── อ่าน + แปล ─────────────
 class Reader:
     def __init__(self):
-        try:
-            from rapidocr import RapidOCR          # rapidocr 3.x (Python 3.8–3.14)
-            self.v3 = True
-        except ImportError:
-            from rapidocr_onnxruntime import RapidOCR
-            self.v3 = False
-        try:
-            # ตัวหากรอบข้อความ: ย่อภาพด้านยาวไม่เกิน 736 (ค่าเดิมขยายภาพขึ้น ทำให้ช้ากว่า 5 เท่า)
-            self.ocr = RapidOCR(params={"Det.limit_type": "max", "Det.limit_side_len": 736}) if self.v3 else RapidOCR()
-        except Exception:
-            self.ocr = RapidOCR()
+        # ตัวหากรอบข้อความ: ย่อภาพด้านยาวไม่เกิน 736 (ค่าเดิมขยายภาพขึ้น ทำให้ช้ากว่า 5 เท่า)
+        self.ocr = oh_ocr.OCR(736, log)            # ชุดเดียวกับ Build Overlay · โหลดจริงตอนเข้าเกม
         self.db = engine.DB(os.path.join(BASE, 'oh_thai_db.json'))
         self.db.add_user(os.path.join(DATA, 'custom_th.json'))
         self.web = None
@@ -341,13 +307,10 @@ class Reader:
         return [(cuts[i], cuts[i + 1]) for i in range(len(cuts) - 1)]
 
     def ocr_band(self, img, y0):
-        if self.v3:
-            r = self.ocr(np.ascontiguousarray(img), use_cls=False)
-            if r.boxes is None:
-                return []
-            return [([[p[0], p[1] + y0] for p in r.boxes[i].tolist()], r.txts[i], r.scores[i]) for i in range(len(r.txts))]
-        res, _ = self.ocr(np.ascontiguousarray(img), use_cls=False)
-        return [([[p[0], p[1] + y0] for p in b], t, sc) for b, t, sc in (res or [])]
+        r = self.ocr(np.ascontiguousarray(img))
+        if getattr(r, 'boxes', None) is None or getattr(r, 'txts', None) is None:
+            return []
+        return [([[p[0], p[1] + y0] for p in r.boxes[i].tolist()], r.txts[i], r.scores[i]) for i in range(len(r.txts))]
 
     def read_iter(self, crop):
         """อ่านทีละช่วงจากบนลงล่าง คืนผลสะสมหลังอ่านแต่ละช่วง"""
@@ -715,6 +678,36 @@ class Worker(threading.Thread):
         self.job_key = None
         self.debug_next = False
         self.running = True
+        self.active = False         # กำลังอยู่ในเกม (หน้าต่างแปลต้องตอบสนองเร็ว)
+        self.hint_ok = True         # "เมาส์ซ่อน = กำลังเล่นอยู่" ใช้ได้กับเครื่องนี้ไหม (ถ้าเคยเจอกล่องไอเทมตอนเมาส์ซ่อน = ใช้ไม่ได้)
+        self.hidden = False
+        self.warmed = 0             # 0 ยังไม่โหลดตัวอ่าน · 1 กำลังโหลด · 2 พร้อม · -1 โหลดไม่ได้
+
+    def warm(self):
+        """เข้าเกมแล้ว → โหลดตัวอ่านตัวหนังสือเตรียมไว้ในเธรดแยก"""
+        if self.warmed in (1, -1) or (self.warmed == 2 and self.reader.ocr.loaded):
+            return
+        self.warmed = 1
+
+        def job():
+            try:
+                self.reader.ocr.warm(); self.warmed = 2
+            except Exception:
+                self.warmed = -1
+                log('reader init', traceback.format_exc())
+                self.q.put(('fatal', 'โหลดตัวอ่านตัวอักษรไม่สำเร็จ ดู log ที่ ' + LOG))
+        threading.Thread(target=job, daemon=True).start()
+
+    def due(self, now, moved, still_for):
+        """ควรแคปจอรอบนี้ไหม · ระหว่างเดิน/ยิง (เมาส์ซ่อน) หรือเมาส์นิ่งนานๆ ไม่ต้องดูถี่"""
+        gap = now - self.last_scan
+        if self.debug_next or self.miss and self.cur_rect:
+            return True
+        if self.hidden and self.hint_ok and not self.cur_rect:
+            return gap >= 1.0
+        if moved or still_for < 2.0 or self.job_key:
+            return True
+        return gap >= (0.24 if self.cur_rect else 0.36)
 
     def thumb(self, crop, hb):
         """ลายนิ้วมือของกล่อง: ค่าเฉลี่ยเป็นบล็อกของแถบหัว + ช่วง 44-200px ใต้หัว (ข้ามแถวดาวที่กระพริบ)
@@ -751,22 +744,35 @@ class Worker(threading.Thread):
             return
         import mss
         sct = mss.mss()
-        last_pos = None; still = time.time()
+        oh_win.low_priority()
+        last_pos = None; still = time.time(); self.last_scan = 0.0; mons = None; mons_t = 0.0
         while self.running:
-            time.sleep(0.12)
+            time.sleep(0.12 if self.active else 0.4)         # ไม่ได้อยู่ในเกม: ดูแค่ว่ากลับเข้าเกมหรือยัง
             try:
                 if not GATE.is_set() or not SET['enabled'] or not (SET['any_window'] or fg_is_game()):
                     if self.cur_rect:
                         self.q.put(('hide', None)); self.cur_rect = None; self.cur_thumb = None
+                    if self.active:
+                        self.active = False; self.prev_th = None
+                    oh_ocr.idle()                             # ออกจากเกมนานแล้ว → คืน RAM
                     continue
-                pos = cursor_pos()
-                if pos != last_pos:
-                    last_pos = pos; still = time.time()
+                self.active = True
+                self.warm()
+                cx, cy, vis = oh_win.cursor()
+                now = time.time(); pos = (cx, cy); moved = pos != last_pos
+                if moved or vis == self.hidden:               # เมาส์ขยับ หรือเพิ่งโผล่/เพิ่งซ่อน
+                    last_pos = pos; still = now; moved = True
+                self.hidden = not vis
+                if not self.due(now, moved, now - still):
+                    continue
+                self.last_scan = now
+                if mons is None or now - mons_t > 10:         # รายชื่อจอไม่ค่อยเปลี่ยน ถามใหม่ทุก 10 วิพอ
+                    mons = list(sct.monitors); mons_t = now
                 mon = None
-                for m in sct.monitors[1:]:
+                for m in mons[1:]:
                     if m['left'] <= pos[0] < m['left'] + m['width'] and m['top'] <= pos[1] < m['top'] + m['height']:
                         mon = m; break
-                mon = mon or sct.monitors[1]
+                mon = mon or mons[1]
                 frame = np.asarray(sct.grab(mon))[:, :, 2::-1]   # BGRA -> RGB
                 ign = None
                 if self.ov.rect:
@@ -839,6 +845,7 @@ class Worker(threading.Thread):
                 time.sleep(1)
 
     def ocr_job(self, key, crop, monr, hdr=None, hb=0):
+        oh_win.low_priority()
         try:
             t = time.time()
             data = None
@@ -886,6 +893,8 @@ class Worker(threading.Thread):
                 return                                          # อ่านไม่จบ (ชี้ที่อื่นไปแล้ว) ไม่เก็บ cache ไว้ รอบหน้าอ่านใหม่ให้ครบ
             if web and (data is None or not data.get('web')):
                 data = web                                      # อ่านเต็มไม่สำเร็จ ใช้ข้อมูลเว็บ
+            if data and self.hidden and self.hint_ok:
+                self.hint_ok = False; log('cursor hint off')     # เกมวาดเมาส์เอง Windows เลยบอกว่าซ่อนตลอด → กลับไปดูถี่เหมือนเดิม
             self.cache[key] = data
             if len(self.cache) > 300:
                 self.cache.pop(next(iter(self.cache)))
@@ -1069,7 +1078,7 @@ def start(root, host):
             if st['err']:
                 return st['err'], 'bad'
             if not st['ready']:
-                return 'กำลังโหลดตัวอ่านตัวอักษร… (ครั้งแรกประมาณ 5–10 วินาที)', 'dim'
+                return 'กำลังเตรียมข้อมูลแปล…', 'dim'
             if not SET['enabled']:
                 return 'ปิดอยู่ · Ctrl+Alt+T เพื่อเปิด', 'dim'
             return 'พร้อม · ชี้ไอเทมในเกมค้างไว้ · Ctrl+Alt+T เปิด/ปิด', 'ok'
@@ -1121,7 +1130,7 @@ def start(root, host):
             pass
         except Exception:
             log('pump', traceback.format_exc())
-        root.after(40, pump)
+        root.after(40 if wk.active else 200, pump)
 
     root.after(40, pump)
     return ctl

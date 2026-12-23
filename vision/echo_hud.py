@@ -22,6 +22,15 @@ BREATH_SLOW, BREATH_FAST = 2.4, 1.2      # วินาทีต่อรอบ�
 
 def _lerp(a, b, t): return a + (b - a) * t
 def _lc(c1, c2, t): return tuple(int(round(_lerp(c1[i], c2[i], t))) for i in range(3))
+_MUL = {}
+def _mul(m):
+    """ตารางคูณความสว่าง 0–255 ด้วย m (จำไว้ ไม่ต้องคำนวณใหม่ทุกเฟรม) · ละเอียด 1/512"""
+    k = int(m * 512 + 0.5)
+    t = _MUL.get(k)
+    if t is None: t = _MUL[k] = [min(255, v * k >> 9) for v in range(256)]
+    return t
+_W1 = [i / 255.0 / 0.45 for i in range(256) if i / 255.0 < 0.45]
+_W2 = [(i / 255.0 - 0.45) / 0.55 for i in range(256) if i / 255.0 >= 0.45]
 
 
 # ─────────────────────────── เวลา → ค่าภาพ
@@ -78,7 +87,7 @@ class Notes:
             sc = 0.48 * p['sz'] * self.s
             w, h = max(1, int(src.width * sc)), max(1, int(src.height * sc))
             spr = src.resize((w, h), Image.BILINEAR).rotate(p['rot'] + math.sin(p['w']) * 8, Image.BILINEAR, expand=True)
-            if a < 0.98: spr.putalpha(spr.split()[3].point(lambda v, a=a: int(v * a)))
+            if a < 0.98: spr.putalpha(spr.getchannel(3).point(_mul(a)))
             im.alpha_composite(spr, (int(p['x'] - spr.width / 2), int(p['y'] - spr.height / 2)))
 
 
@@ -131,11 +140,10 @@ class EchoRenderer:
         self._tcache = {}
 
     def _lut3(self, c1, c2, c3):
-        L = [[], [], []]
-        for i in range(256):
-            t = i / 255.0
-            c = _lc(c1, c2, t / 0.45) if t < 0.45 else _lc(c2, c3, (t - 0.45) / 0.55)
-            for k in range(3): L[k].append(c[k])
+        L = []
+        for a, b, c in zip(c1, c2, c3):
+            d, e = b - a, c - b
+            L.append([int(a + d * t + 0.5) for t in _W1] + [int(b + e * t + 0.5) for t in _W2])
         return L
 
     def _text(self, label, tm, mix, sub):
@@ -161,6 +169,10 @@ class EchoRenderer:
         self._tcache[key] = out
         return out
 
+    def still(self, vs, fx=True):
+        """ภาพนิ่งอยู่ไหม (รอบอส ไม่มีแสงหายใจ/ตัวโน้ตลอยค้าง) → วาดใหม่เฉพาะตอนตัวเลขเปลี่ยนก็พอ"""
+        return not fx or (vs['ph'] == 'rest' and not (self.notes and self.notes.ps))
+
     def render(self, label, tm, vs, dt=0.0, sub='', fx=True):
         s = self.s; W, H = self.W, self.H; br, mix = vs['br'], vs['mix']
         dk, md, lt = (_lc(GOLD[i], RED[i], mix) for i in range(3))
@@ -170,20 +182,20 @@ class EchoRenderer:
         if fx:
             # แสงรอบตัว
             k = 0.94 + 0.14 * br; r = self.aura_r; sz = max(2, int(r * 2 * k))
-            a = self.aura.resize((sz, sz), Image.BILINEAR).point(lambda v, m=(0.12 + 0.88 * br): int(v * m))
+            a = self.aura.resize((sz, sz), Image.BILINEAR).point(_mul(0.12 + 0.88 * br))
             au = Image.new('RGBA', (sz, sz), md + (0,)); au.putalpha(a)
             im.alpha_composite(au, (self.cx - sz // 2, self.cy - sz // 2))
             if self.notes:
                 self.notes.update(dt, vs['ph'], self.cx, self.cy, max(iw, ih) * 0.55)
                 self.notes.draw(im)                     # ตัวโน้ตอยู่หลังไอคอนเสมอ
-            g = Image.new('RGBA', self.glow_mask.size, md + (0,)); g.putalpha(self.glow_mask.point(lambda v, m=0.75 * br: int(v * m)))
+            g = Image.new('RGBA', self.glow_mask.size, md + (0,)); g.putalpha(self.glow_mask.point(_mul(0.75 * br)))
             gx, gy = self.cx - iw // 2 - self.glow_pad, self.cy - ih // 2 - self.glow_pad
             im.alpha_composite(g, (gx, gy))
         # ตัวไอคอน
         sh = Image.new('RGBA', (iw, ih), (0, 0, 0, 0)); sh.putalpha(self.shadow)
         L = self._lut3(c1, c2, c3)
         lit = Image.merge('RGB', [self.ramp.point(L[0]), self.ramp.point(L[1]), self.ramp.point(L[2])]).convert('RGBA')
-        lit.putalpha(self.icon_mask.point(lambda v, m=min(1.0, br * 1.4): int(v * m)))
+        lit.putalpha(self.icon_mask.point(_mul(min(1.0, br * 1.4))))
         ico = Image.alpha_composite(self.base, lit)
         if fx:
             k = 0.985 + 0.045 * br
@@ -195,7 +207,7 @@ class EchoRenderer:
         shadow, txt, nglow = self._text(label, tm, mix, sub)
         ty = int(222 * s)
         if fx and br > 0.05:
-            gl = Image.new('RGBA', nglow.size, md + (0,)); gl.putalpha(nglow.point(lambda v, m=0.7 * br: int(v * m)))
+            gl = Image.new('RGBA', nglow.size, md + (0,)); gl.putalpha(nglow.point(_mul(0.7 * br)))
             im.alpha_composite(gl, (0, ty))
         im.alpha_composite(shadow, (0, ty)); im.alpha_composite(txt, (0, ty))
         return im
@@ -262,9 +274,7 @@ class LayeredWindow:
         if not self.u.IsWindow(self.hwnd):
             self.err = 'hwnd %r ไม่มีอยู่แล้ว' % self.hwnd; return False
         W, H = img.size; self._ensure(W, H)
-        r, g, b, a = img.split()
-        r, g, b = (ImageChops.multiply(ch, a) for ch in (r, g, b))          # premultiplied alpha
-        data = Image.merge('RGBA', (r, g, b, a)).tobytes('raw', 'BGRA')
+        data = img.convert('RGBa').tobytes('raw', 'BGRa')                    # premultiplied alpha
         c.memmove(self.bits, data, len(data))
         class BLEND(c.Structure): _fields_ = [('op', c.c_ubyte), ('flags', c.c_ubyte), ('alpha', c.c_ubyte), ('fmt', c.c_ubyte)]
         bl = BLEND(0, 0, max(0, min(255, int(255 * alpha))), 1)
