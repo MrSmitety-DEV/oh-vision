@@ -96,10 +96,7 @@ class EchoRenderer:
     BASE_W, BASE_H = 320, 330
 
     def __init__(self, res_dir, font_fn, scale=1.0):
-        self.res = res_dir; self.F = font_fn; self._buf = None
-        try: Image.core.set_blocks_max(4)              # ให้ Pillow เก็บหน่วยความจำภาพเล็กๆ ไว้ใช้ซ้ำ ไม่ต้องขอใหม่ทุกเฟรม (เร็วขึ้น ~20%)
-        except Exception: pass
-        self.set_scale(scale)
+        self.res = res_dir; self.F = font_fn; self._buf = None; self.set_scale(scale)
 
     def _asset(self, n):
         for d in (os.path.join(self.res, 'echo_assets'), self.res):
