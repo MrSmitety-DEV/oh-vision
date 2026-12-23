@@ -5,6 +5,7 @@ label, steps, cmd = sys.argv[1], sys.argv[2].split(','), sys.argv[3:]; here = os
 for d in ('OHCompanion', 'OHThaiTooltip', 'OHBuildOverlay'): os.makedirs(ad + '/' + d)
 json.dump({'first': False}, open(ad + '/OHCompanion/settings.json', 'w'))
 for d in ('OHThaiTooltip', 'OHBuildOverlay'): json.dump({'any_window': True, 'mt': False}, open(f'{ad}/{d}/settings.json', 'w'))
+for d in ('OHThaiTooltip', 'OHBuildOverlay'): json.dump({'never': True}, open(f'{ad}/{d}/companion_notice.json', 'w'))
 env = dict(os.environ, APPDATA=ad); cwd = None
 if cmd[0].endswith('.pyw'): cwd = os.path.dirname(os.path.abspath(cmd[0])); cmd = [sys.executable, os.path.abspath(cmd[0])]
 else: cmd[0] = os.path.abspath(cmd[0])
