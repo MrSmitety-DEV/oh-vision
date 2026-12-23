@@ -48,7 +48,8 @@ def cursor():
         return 0, 0, True
     ci = CURSORINFO(); ci.cbSize = ctypes.sizeof(CURSORINFO)
     if _u.GetCursorInfo(ctypes.byref(ci)):
-        return ci.pt.x, ci.pt.y, bool(ci.flags & 1) and bool(ci.hCursor)
+        # flags: 0 = ซ่อน · 1 = โชว์ · 2 = Windows พักการวาดเมาส์เอง (ทัช/ปากกา/ไม่มีเมาส์) ซึ่งไม่ได้แปลว่าเกมซ่อน
+        return ci.pt.x, ci.pt.y, bool(ci.flags & 2) or bool(ci.flags & 1 and ci.hCursor)
     p = W.POINT(); _u.GetCursorPos(ctypes.byref(p))
     return p.x, p.y, True
 

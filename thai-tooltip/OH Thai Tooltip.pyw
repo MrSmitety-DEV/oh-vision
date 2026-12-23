@@ -681,6 +681,7 @@ class Worker(threading.Thread):
         self.active = False         # กำลังอยู่ในเกม (หน้าต่างแปลต้องตอบสนองเร็ว)
         self.hint_ok = True         # "เมาส์ซ่อน = กำลังเล่นอยู่" ใช้ได้กับเครื่องนี้ไหม (ถ้าเคยเจอกล่องไอเทมตอนเมาส์ซ่อน = ใช้ไม่ได้)
         self.hidden = False
+        self.near = False           # รอบล่าสุดเจอกล่องไอเทม
         self.warmed = 0             # 0 ยังไม่โหลดตัวอ่าน · 1 กำลังโหลด · 2 พร้อม · -1 โหลดไม่ได้
 
     def warm(self):
@@ -703,7 +704,7 @@ class Worker(threading.Thread):
         gap = now - self.last_scan
         if self.debug_next or self.miss and self.cur_rect:
             return True
-        if self.hidden and self.hint_ok and not self.cur_rect:
+        if self.hidden and self.hint_ok and not self.cur_rect and not self.near:
             return gap >= 1.0
         if moved or still_for < 2.0 or self.job_key:
             return True
@@ -782,6 +783,7 @@ class Worker(threading.Thread):
                 if self.debug_next:
                     self.debug_next = False
                     self.save_debug(frame, rect)
+                self.near = bool(rect)
                 if not rect:
                     self.miss += 1
                     if self.cur_rect and self.miss >= 4:      # หายจริงต่อเนื่อง ~0.5 วิ ค่อยซ่อน (กันกระพริบ)

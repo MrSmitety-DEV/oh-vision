@@ -96,7 +96,7 @@ class EchoRenderer:
     BASE_W, BASE_H = 320, 330
 
     def __init__(self, res_dir, font_fn, scale=1.0):
-        self.res = res_dir; self.F = font_fn; self.set_scale(scale)
+        self.res = res_dir; self.F = font_fn; self._buf = None; self.set_scale(scale)
 
     def _asset(self, n):
         for d in (os.path.join(self.res, 'echo_assets'), self.res):
@@ -131,7 +131,7 @@ class EchoRenderer:
                 r = math.hypot(x - ar, y - ar) / ar
                 ap[x, y] = int(255 * 0.36 * max(0.0, 1 - r / 0.62) ** 1.6) if r < 0.62 else 0
         self.aura = aura
-        self.shadow = self.icon_mask.filter(ImageFilter.GaussianBlur(7 * s)).point(lambda v: int(v * 0.7))
+        self.shadow = Image.new('RGBA', (iw, ih), (0, 0, 0, 0)); self.shadow.putalpha(self.icon_mask.filter(ImageFilter.GaussianBlur(7 * s)).point(lambda v: int(v * 0.7)))
         sprites = []
         for c in ('blue', 'purple', 'red', 'white', 'yellow'):
             try: sprites.append(self._asset('phenomenon_cbt3_icon_note_%s.png' % c))
@@ -164,7 +164,10 @@ class EchoRenderer:
         if sub: d.text((W / 2, 84 * s), sub, font=fs, fill=(170, 180, 196, 255), anchor='ma')
         num = Image.new('L', im.size); ImageDraw.Draw(num).text((W / 2, 22 * s), tm, font=fn, fill=255, anchor='ma')
         glow = num.filter(ImageFilter.GaussianBlur(9 * s))
-        out = (shadow, im, glow)
+        # รวมเงา+ตัวหนังสือเป็นชั้นเดียว และตัดขอบว่างทิ้ง → วาดแต่ละเฟรมเบาลง · (ภาพ, ตำแหน่ง) คู่กัน
+        txt = Image.alpha_composite(shadow, im)
+        tb = txt.getchannel(3).getbbox() or (0, 0, 1, 1); gb = glow.getbbox() or (0, 0, 1, 1)
+        out = (txt.crop(tb), tb[:2], glow.crop(gb), gb[:2])
         if len(self._tcache) > 40: self._tcache.clear()
         self._tcache[key] = out
         return out
@@ -177,7 +180,9 @@ class EchoRenderer:
         s = self.s; W, H = self.W, self.H; br, mix = vs['br'], vs['mix']
         dk, md, lt = (_lc(GOLD[i], RED[i], mix) for i in range(3))
         c1, c2, c3 = _lc(md, lt, br), _lc(dk, md, br), _lc((42, 22, 6), dk, br)
-        im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        im = self._buf                                  # ใช้ภาพเดิมซ้ำ ไม่ต้องจองหน่วยความจำใหม่ทุกเฟรม
+        if im is None or im.size != (W, H): im = self._buf = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        else: im.paste((0, 0, 0, 0), (0, 0, W, H))
         iw, ih = self.iw, self.ih
         if fx:
             # แสงรอบตัว
@@ -192,7 +197,6 @@ class EchoRenderer:
             gx, gy = self.cx - iw // 2 - self.glow_pad, self.cy - ih // 2 - self.glow_pad
             im.alpha_composite(g, (gx, gy))
         # ตัวไอคอน
-        sh = Image.new('RGBA', (iw, ih), (0, 0, 0, 0)); sh.putalpha(self.shadow)
         L = self._lut3(c1, c2, c3)
         lit = Image.merge('RGB', [self.ramp.point(L[0]), self.ramp.point(L[1]), self.ramp.point(L[2])]).convert('RGBA')
         lit.putalpha(self.icon_mask.point(_mul(min(1.0, br * 1.4))))
@@ -201,15 +205,15 @@ class EchoRenderer:
             k = 0.985 + 0.045 * br
             if abs(k - 1) > 0.003:
                 ico = ico.resize((max(1, int(iw * k)), max(1, int(ih * k))), Image.BILINEAR)
-        im.alpha_composite(sh, (self.cx - iw // 2, self.cy - ih // 2 + int(5 * s)))
+        im.alpha_composite(self.shadow, (self.cx - iw // 2, self.cy - ih // 2 + int(5 * s)))
         im.alpha_composite(ico, (self.cx - ico.width // 2, self.cy - ico.height // 2))
         # ข้อความ
-        shadow, txt, nglow = self._text(label, tm, mix, sub)
+        txt, tp, nglow, gp = self._text(label, tm, mix, sub)
         ty = int(222 * s)
         if fx and br > 0.05:
             gl = Image.new('RGBA', nglow.size, md + (0,)); gl.putalpha(nglow.point(_mul(0.7 * br)))
-            im.alpha_composite(gl, (0, ty))
-        im.alpha_composite(shadow, (0, ty)); im.alpha_composite(txt, (0, ty))
+            im.alpha_composite(gl, (gp[0], ty + gp[1]))
+        im.alpha_composite(txt, (tp[0], ty + tp[1]))
         return im
 
 
