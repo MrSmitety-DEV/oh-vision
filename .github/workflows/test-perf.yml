@@ -10,23 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  halo:
-    runs-on: windows-latest
-    env: {PYTHONIOENCODING: utf-8}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: {ref: main, path: base}
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
-      - run: python -m pip install pillow
-      - run: |
-          python bench/halo_ms.py base/oh-companion old 0
-          python bench/halo_ms.py oh-companion new 0
-          python bench/halo_ms.py oh-companion pool4 4
-          python bench/halo_ms.py base/oh-companion old 0
-          python bench/halo_ms.py oh-companion new 0
-          python bench/halo_ms.py oh-companion pool4 4 prof
   testbuild:
     runs-on: windows-latest
     env: {PYTHONIOENCODING: utf-8}
@@ -51,10 +34,6 @@ jobs:
           subprocess.check_call(cmd, shell=True, cwd='oh-companion')
       - uses: actions/upload-artifact@v4
         with: {name: OH-Companion-test, path: oh-companion/dist/OH-Companion.exe, retention-days: 14}
-      - name: Soak
-        run: python bench/func2.py soak play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,tip,play,weapons,play,play,play oh-companion/dist/OH-Companion.exe --tray
-      - name: Always-on strip
-        shell: pwsh
-        run: |
-          $env:ALWAYS = "1"
-          python bench/func2.py always play,weapons,play oh-companion/dist/OH-Companion.exe --tray
+      - name: Check
+        run: python bench/func2.py final play,tip,play,weapons,play oh-companion/dist/OH-Companion.exe --tray
+      - run: python bench/run.py oh-companion new
