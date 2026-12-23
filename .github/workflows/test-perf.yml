@@ -24,15 +24,15 @@ jobs:
           $d = python -c "import importlib.util,os;print(os.path.dirname(importlib.util.find_spec('cv2').origin))"
           Get-ChildItem $d -Filter 'opencv_videoio_ffmpeg*.dll' | Remove-Item
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - name: Build test version (1.1.4.9 = older than 1.1.5, so the real release still offers itself)
+      - name: Build the three standalone programs exactly like the release workflows
         shell: python
         run: |
-          import re, subprocess
-          p = 'oh-companion/OH Companion.pyw'; s = open(p, encoding='utf-8').read(); s = re.sub(r"^VERSION = '[^']+'", "VERSION = '1.1.4.9'", s, flags=re.M); open(p, 'w', encoding='utf-8', newline='\n').write(s)
-          y = open('.github/workflows/build-oh-companion.yml', encoding='utf-8').read()
-          cmd = re.search(r'name: Build exe.*?run: >\n(.*?)\n\n', y, re.S).group(1); cmd = ' '.join(l.strip() for l in cmd.split('\n'))
-          subprocess.check_call(cmd, shell=True, cwd='oh-companion')
-      - uses: actions/upload-artifact@v4
-        with: {name: OH-Companion-test, path: oh-companion/dist/OH-Companion.exe, retention-days: 14}
-      - name: Sleep and wake with the game
-        run: python bench/sleep.py exe oh-companion/dist/OH-Companion.exe
+          import re, subprocess, os
+          if os.path.exists('thai-tooltip/member_edition.flag'): os.remove('thai-tooltip/member_edition.flag')
+          for y, d in (('build-thai-tooltip', 'thai-tooltip'), ('build-build-overlay', 'build-overlay'), ('build-vision', 'vision')):
+              t = open('.github/workflows/%s.yml' % y, encoding='utf-8').read()
+              cmd = re.search(r'name: Build exe.*?run: >\n(.*?)\n\n', t, re.S).group(1); cmd = ' '.join(l.strip() for l in cmd.split('\n'))
+              subprocess.check_call(cmd, shell=True, cwd=d)
+      - run: python bench/sleep.py thai thai-tooltip/dist/OH-Thai-Tooltip.exe
+      - run: python bench/sleep.py build build-overlay/dist/OH-Build-Overlay.exe
+      - run: python bench/sleep.py vision vision/dist/OH-Vision-Time-Tracker.exe
