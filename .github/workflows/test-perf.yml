@@ -19,14 +19,27 @@ jobs:
         with: {ref: main, path: base}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: python -m pip install pillow pystray mss rapidfuzz numpy onnxruntime rapidocr==3.10.0 psutil
+      - run: python -m pip install pyinstaller pillow pystray mss rapidfuzz numpy onnxruntime rapidocr==3.10.0 psutil
       - name: Resolution
         shell: pwsh
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           Start-Sleep 3
           python -c "import ctypes,os;print('SCREEN',ctypes.windll.user32.GetSystemMetrics(0),ctypes.windll.user32.GetSystemMetrics(1),'CPU',os.cpu_count())"
-      - run: python bench/halo_ms.py base/oh-companion old
-      - run: python bench/halo_ms.py oh-companion new
-      - run: python bench/func.py base/oh-companion old
-      - run: python bench/func.py oh-companion new
+      - run: python bench/func2.py thai play,tip,play "thai-tooltip/OH Thai Tooltip.pyw"
+      - run: python bench/func2.py build play,weapons,play "build-overlay/OH Build Overlay.pyw"
+      - run: python bench/func2.py vision play "vision/OH-Vision Time Tracker.pyw"
+      - name: Drop ffmpeg
+        shell: pwsh
+        run: |
+          $d = python -c "import importlib.util,os;print(os.path.dirname(importlib.util.find_spec('cv2').origin))"
+          Get-ChildItem $d -Filter 'opencv_videoio_ffmpeg*.dll' | Remove-Item
+      - name: Build
+        shell: python
+        run: |
+          import re, subprocess
+          y = open('.github/workflows/build-oh-companion.yml', encoding='utf-8').read()
+          cmd = re.search(r'name: Build exe.*?run: >\n(.*?)\n\n', y, re.S).group(1); cmd = ' '.join(l.strip() for l in cmd.split('\n'))
+          subprocess.check_call(cmd, shell=True, cwd='oh-companion')
+      - run: python bench/func2.py exe play,tip,play,weapons,play oh-companion/dist/OH-Companion.exe --tray
+      - run: python bench/run.py oh-companion new
